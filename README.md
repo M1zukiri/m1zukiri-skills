@@ -12,7 +12,7 @@ m1zukiri-skills/
 │   ├── gbt7714-citation/    # GB/T 7714—2025 参考文献著录（中英文，全文献类型）
 │   ├── visual-page-editor/  # 页面元素批注 → 源码坐标回指
 │   ├── alas-ctrl/           # 碧蓝航线 ALAS 脚本的控制与监控层
-│   ├── multi-agent-delivery/ # 多 Agent 交付流水线：owner / verifier / 串行合并
+│   ├── poteto/ # 多 Agent 交付流水线：owner / verifier / 串行合并
 │   └── agents-profile/      # profiles 知识库 → 项目 AGENTS.md 的内联与审计
 ├── EXTERNAL_SKILLS.md       # 外部下载 skills 清单：名称 / 用途 / 安装地址（按来源分组）
 ├── agents/                  # Agent 行为规范与知识库
@@ -39,7 +39,7 @@ m1zukiri-skills/
 | [alas-ctrl](skills/alas-ctrl/) | 碧蓝航线自动化脚本 ALAS 的控制与监控层：查状态、启停调度器、调任务开关与时间、改运营设置、诊断卡死与人工接管、跑看门狗自愈。不改 ALAS 源码，只依赖配置与日志；一切能由 ALAS 完成的玩法都通过改任务配置驱动，不自行点屏幕。含授权分级（读/进程/调度/设置/资源）与状态机（RUNNING/WAITING/STUCK/NEEDS_HUMAN/DOWN/CONFLICT） |
 | [conversation-import-to-dsh](skills/conversation-import-to-dsh/) | 把其他 Agent 应用的历史对话（WorkBuddy / CodeBuddy 系，及任何有本地事件流的 agent）重建为原生 DSH 会话：可读、可续聊、出现在 GUI 列表。含判断来源完整性（网页分享链接只留最近约 100 轮且首轮被截断，完整历史只在本机事件流）、生成 Session v4 文件、校验、安装入账的 7 个脚本；专治导入后 `at least one tool must have defer_loading=false` 与 `system/message requires a protected first surface head` 两个坑 |
 | [agents-profile](skills/agents-profile/) | 把 `agents/profiles/` 下的跨项目知识内联进项目 `AGENTS.md`。profiles 不会被任何 Agent 自动加载，只有内联后才进入上下文；内联区带来源与内容哈希，可幂等重跑、可检测过期。审计环节强制交给 subagent 只读执行，产出 proposal 由人审阅后再机械写入 |
-| [multi-agent-delivery](skills/multi-agent-delivery/) | 把 Lauren Tan（@poteto）公开的 pstack 工作流改写成本机可执行的多 Agent 交付流水线：done 谓词化、一 PR 一 owner、只读 verifier 三态 verdict（PASS / ISSUES / BLOCKED）、只合并连续 PASS 的一段、decision log 审计漂移。含 owner / verifier brief 模板、计划模板、日志规范与 `audit_log.py` 审计脚本 |
+| [poteto](skills/poteto/) | 把 Lauren Tan（@poteto）公开的 pstack 工作流改写成本机可执行的多 Agent 交付流水线：done 谓词化、一 PR 一 owner、只读 verifier 三态 verdict（PASS / ISSUES / BLOCKED）、只合并连续 PASS 的一段、decision log 审计漂移。含 owner / verifier brief 模板、计划模板、日志规范与 `audit_log.py` 审计脚本 |
 
 ## 外部 skills
 

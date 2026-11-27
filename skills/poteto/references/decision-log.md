@@ -51,7 +51,7 @@ ts	phase	decision	why	evidence	result
 ## 审计脚本
 
 ```bash
-python skills/multi-agent-delivery/scripts/audit_log.py decisions.tsv
+python skills/poteto/scripts/audit_log.py decisions.tsv
 ```
 
 输出每个 PR 的最后状态、连续 PASS 段、证据缺失行；有问题时退出码为 1。
