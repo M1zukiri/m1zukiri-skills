@@ -17,7 +17,7 @@
 - 未开始：`alas-ctrl` 的 L2/L4 决策自动化（当前只提供配置能力与知识文档，不含自动编排）；
   `alas-ctrl` 同步到 `~/.dsh/skills/`（待本轮收尾）。
 - 未开始：旧同步集清单的归档处置（待用户授权）。
-- 新增 `skills/multi-agent-delivery/`（2026-11-27）：把 Lauren Tan（@poteto）公开的 pstack 工作流改写成本机可执行的
+- 新增 `skills/poteto/`（2026-11-27）：把 Lauren Tan（@poteto）公开的 pstack 工作流改写成本机可执行的
   多 Agent 交付流水线——谓词化验收、一 PR 一 owner、只读 verifier 三态 verdict、连续 PASS 串行合并、decision log
   审计；含 4 份 references 与 `scripts/audit_log.py`。已同步到 `~/.dsh/skills/`，并用独立 subagent 试跑 Phase 0-1。
 
@@ -25,7 +25,7 @@
 
 ### 2026-11-27
 
-- 新增 `skills/multi-agent-delivery/`：把 pstack 的 owner/verifier 分离、三态 verdict、连续 PASS 合并、漂移审计
+- 新增 `skills/poteto/`：把 pstack 的 owner/verifier 分离、三态 verdict、连续 PASS 合并、漂移审计
   固化为单入口 skill。源材料：`github.com/cursor/plugins` 的 `pstack/`（README、22 个 playbook、swarm/arena/
   interrogate、07-overnight）。
   - `SKILL.md`：七条纪律 + 五阶段 + 三种并行形状 + 本机工具映射 + 无 git/无测试适配。

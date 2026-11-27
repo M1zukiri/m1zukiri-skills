@@ -1,12 +1,12 @@
 ---
-name: multi-agent-delivery
+name: poteto
 description: >-
   把一个大任务拆成多个独立交付单元（PR）：一个 owner agent 写一个单元，由没写过该单元的只读 verifier 跑证据并给出 PASS / ISSUES / BLOCKED，只有连续 PASS 的单元才按依赖顺序串行合并，全程写 decision log 让漂移显形。用于用户要求“多 agent 并行”“复现 Lauren Tan / pstack 工作流”“按 PR 队列交付”“owner + verifier 分工”，或一个改动需要 3 个以上独立单元、需要无人值守推进时。一句话能说清的小改动不要用。
 ---
 
 # 多 Agent 交付流水线
 
-复现自 Lauren Tan（@poteto，SpaceXAI）公开的 pstack 工作流，按本机 DSH 工具改写。原文见 `https://github.com/cursor/plugins/tree/main/pstack`。
+复现自 Lauren Tan（@poteto，SpaceXAI）公开的 pstack 工作流，按本机 DSH 工具改写。原文见 `https://github.com/cursor/plugins/tree/main/pstack`。名字取自她的 handle，pstack 里的入口叫 `/poteto-mode`。
 
 ## 一句话
 
