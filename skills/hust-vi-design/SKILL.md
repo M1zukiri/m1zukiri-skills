@@ -27,11 +27,19 @@ $py = "***REMOVED***\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\p
     --mode horizontal --color color --width 4000 --out out/tj.png
 ```
 
-规则（A-4-2）：中文名思源宋体 **Heavy**，英文名全大写 Spectral Bold、字间距 -60、水平压缩 90%；颜色取红、蓝、灰、黑、白；名称 6 字以内用 `horizontal`，9 字以上用 `two-line`（校名在上、机构名在下）。
+规则（A-4-2）：中文名思源宋体 **Heavy**，英文名全大写 Spectral Bold、字间距 -60、水平压缩 90%；颜色取红、蓝、灰、黑、白。三种排法按名称长度与载体挑：
+
+| 用途 | 参数 | 结构 |
+|---|---|---|
+| 页眉、横幅、名片 | `--mode horizontal` | 校徽｜校名｜竖线｜机构名 |
+| 名称 9 字以上、横向空间窄 | `--mode two-line` | 校徽｜上校名 / 下机构名 |
+| 门牌、易拉宝、证书内页 | `--mode vertical` | 校徽在上，中文一列、英文一列在左，机构名接在下方 |
 
 ![横向组合](examples/org-lockup-horizontal.png)
 
-竖式组合（逐字正立、英文旋转 90°）生成器不做，需在 Illustrator 里手工排。详见 `references/org-lockup.md`。
+![竖式组合](examples/org-lockup-vertical.png)
+
+竖式按高定尺寸更顺手，用 `--height 2400` 代替 `--width`。比例与调参说明见 `references/org-lockup.md`。
 
 ## 三、三条硬红线
 

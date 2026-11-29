@@ -48,6 +48,11 @@ GAP_EMBLEM = 0.22  # 校徽与文字间距
 GAP_RULE = 0.30    # 竖线两侧间距
 RULE_W = 0.014
 RULE_H = 0.52
+ZH_V = 0.60       # 竖排：机构名宋体字面高 / 校徽高
+WM_V = 0.625      # 竖排：校名中文列宽 / 校徽高
+EN_V = 0.19       # 竖排：英文列字高 / 中文字高
+ZH_V_STEP = 1.14   # 竖排：中文行距
+EN_V_STEP = 0.72   # 竖排：英文字母步进
 TRACKING_EN = -0.06
 SQUEEZE_EN = 0.90
 
@@ -92,6 +97,40 @@ def fit_height(im, target_h):
     return im.resize((max(1, int(round(im.width * scale))), int(round(target_h))), Image.LANCZOS)
 
 
+def fit_width(im, target_w):
+    scale = target_w / im.width
+    return im.resize((int(round(target_w)), max(1, int(round(im.height * scale)))), Image.LANCZOS)
+
+
+def render_vertical(text, font_path, char_h, step_ratio=1.12, squeeze=1.0):
+    """逐字或逐字母竖排，字形保持正立，水平居中。"""
+    probe = max(24, int(char_h))
+    font = ImageFont.truetype(font_path, probe)
+    tiles = []
+    for ch in text:
+        if ch == " ":
+            tiles.append(None)
+            continue
+        bbox = font.getbbox(ch)
+        tile = Image.new("RGBA", (bbox[2] - bbox[0], bbox[3] - bbox[1]), (0, 0, 0, 0))
+        ImageDraw.Draw(tile).text((-bbox[0], -bbox[1]), ch, font=font, fill=(0, 0, 0, 255))
+        tiles.append(tile)
+    step = int(probe * step_ratio)
+    total_h = step * (len(tiles) - 1) + probe
+    col_w = max(t.width for t in tiles if t is not None)
+    canvas = Image.new("RGBA", (col_w, total_h), (0, 0, 0, 0))
+    for i, t in enumerate(tiles):
+        if t is None:
+            continue
+        canvas.alpha_composite(t, ((col_w - t.width) // 2, i * step))
+    box = canvas.split()[-1].getbbox()
+    out = canvas.crop(box)
+    target_h = int(char_h * (out.height / probe))
+    if squeeze != 1.0:
+        out = out.resize((max(1, int(out.width * squeeze)), out.height), Image.LANCZOS)
+    return fit_height(out, target_h)
+
+
 def stack_pair(zh_img, en_img, gap):
     w = max(zh_img.width, en_img.width if en_img else 0)
     h = zh_img.height + (gap + en_img.height if en_img else 0)
@@ -102,7 +141,7 @@ def stack_pair(zh_img, en_img, gap):
     return canvas
 
 
-def build(zh, en, mode, variant, width_px):
+def build(zh, en, mode, variant, width_px, height_px=0):
     H0 = 1000
     emblem = fit_height(crop_alpha(load_asset("emblem/emblem-color.png")), H0)
     H = emblem.height
@@ -155,6 +194,49 @@ def build(zh, en, mode, variant, width_px):
         ty = (total_h - (top.height + gap_e + bottom.height)) // 2
         canvas.alpha_composite(top, (emblem.width + gap_e, ty))
         canvas.alpha_composite(bottom, (emblem.width + gap_e, ty + top.height + gap_e))
+    elif mode == "vertical":
+        zc = int(H * ZH_V)              # 竖排中文字高
+        ec = max(10, int(zc * EN_V))    # 竖排英文字母高
+        wm_zh_v = fit_width(crop_alpha(load_asset("wordmark/cn-vertical-color.png")), int(H * WM_V))
+        wm_en_v = fit_width(crop_alpha(load_asset("wordmark/en-vertical-color.png")), ec)
+        org_zh_v = render_vertical(zh, SERIF_HEAVY, zc, ZH_V_STEP)
+        org_en_v = (render_vertical(en.upper(), SPECTRAL_BOLD, ec, EN_V_STEP, SQUEEZE_EN)
+                    if en else None)
+        if variant != "color":
+            rgb = COLORS[variant]
+            wm_zh_v, wm_en_v = recolor(wm_zh_v, rgb), recolor(wm_en_v, rgb)
+            org_zh_v = recolor(org_zh_v, rgb)
+            if org_en_v:
+                org_en_v = recolor(org_en_v, rgb)
+
+        col_gap = int(zc * 0.12)
+        text_w = max(wm_zh_v.width, org_zh_v.width)
+        total_w = max(emblem.width, wm_en_v.width + col_gap + text_w)
+        top_gap = int(H * 0.10)
+        mid_gap = int(zc * 0.14)
+        en_gap = int(ec * 1.6)
+
+        zh_x = (total_w - text_w) // 2
+        en_x = zh_x - col_gap - wm_en_v.width
+
+        y = top_gap
+        emblem_y = y
+        y += emblem.height + top_gap
+        zh_y = y
+        y += wm_zh_v.height + mid_gap
+        org_y = y
+        en_y = zh_y
+        en2_y = en_y + wm_en_v.height + en_gap
+
+        total_h = max(org_y + org_zh_v.height,
+                      (en2_y + org_en_v.height) if org_en_v else 0)
+        canvas = Image.new("RGBA", (total_w, total_h), (0, 0, 0, 0))
+        canvas.alpha_composite(emblem, (zh_x + (text_w - emblem.width) // 2, emblem_y))
+        canvas.alpha_composite(wm_zh_v, (zh_x + (text_w - wm_zh_v.width) // 2, zh_y))
+        canvas.alpha_composite(org_zh_v, (zh_x + (text_w - org_zh_v.width) // 2, org_y))
+        canvas.alpha_composite(wm_en_v, (en_x, en_y))
+        if org_en_v:
+            canvas.alpha_composite(org_en_v, (en_x, en2_y))
     else:
         raise ValueError(mode)
 
@@ -163,7 +245,10 @@ def build(zh, en, mode, variant, width_px):
     padded.alpha_composite(canvas, (pad, pad))
     canvas = padded
 
-    if width_px:
+    if height_px:
+        scale = height_px / canvas.height
+        canvas = canvas.resize((max(1, int(canvas.width * scale)), height_px), Image.LANCZOS)
+    elif width_px:
         scale = width_px / canvas.width
         canvas = canvas.resize((width_px, max(1, int(canvas.height * scale))), Image.LANCZOS)
     return canvas
@@ -173,14 +258,15 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--zh", required=True)
     ap.add_argument("--en", default="")
-    ap.add_argument("--mode", default="horizontal", choices=["horizontal", "two-line", "stacked"])
+    ap.add_argument("--mode", default="horizontal", choices=["horizontal", "two-line", "vertical"])
     ap.add_argument("--color", default="color",
                     choices=["color", "red", "blue", "black", "gray", "white"])
     ap.add_argument("--width", type=int, default=4000)
+    ap.add_argument("--height", type=int, default=0, help="按高度缩放，优先于 --width")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
 
-    img = build(args.zh, args.en, args.mode, args.color, args.width)
+    img = build(args.zh, args.en, args.mode, args.color, args.width, args.height)
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     img.save(args.out)
     print("saved", args.out, img.size)

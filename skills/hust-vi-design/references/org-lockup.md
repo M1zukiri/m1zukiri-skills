@@ -27,16 +27,17 @@ $py = "***REMOVED***\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\p
 |---|---|---|
 | `--zh` | 必填 | 机构中文全称，不带「华中科技大学」前缀 |
 | `--en` | 可空 | 机构英文全称；留空则不排英文行 |
-| `--mode` | `horizontal` / `two-line` | 名称 6 字以内用 horizontal；9 字以上用 two-line |
+| `--mode` | `horizontal` / `two-line` / `vertical` | 6 字以内用 horizontal；9 字以上用 two-line；门牌、易拉宝、证书内页用 vertical |
 | `--color` | `color` `red` `blue` `black` `gray` `white` | `color` 为校徽彩色 + 文字校色；其余为整体单色 |
 | `--width` | 像素 | 默认 4000；按用途取 2000（网页）／4000（印刷） |
+| `--height` | 像素 | 竖式更方便按高定尺寸；给了就优先于 `--width` |
 | `--out` | 路径 | 透明底 PNG |
 
-依赖：`assets/emblem/emblem-color.png`、`assets/wordmark/cn-horizontal-color.png`、`assets/wordmark/en-horizontal-color.png`，以及本机字体目录里的 `SourceHanSerifCN-Heavy.otf`、`Spectral-Bold.ttf`。缺字体时会抛 `OSError`，先跑 `install_fonts.py`。
+依赖：`assets/emblem/emblem-color.png`、`assets/wordmark/{cn,en}-{horizontal,vertical}-color.png`，以及本机字体目录里的 `SourceHanSerifCN-Heavy.otf`、`Spectral-Bold.ttf`。缺字体时会抛 `OSError`，先跑 `install_fonts.py`。
 
 ## 三、比例常量
 
-全部以校徽高度为 1.0：
+横排以校徽高度为 1.0：
 
 | 常量 | 值 | 含义 |
 |---|---|---|
@@ -49,16 +50,26 @@ $py = "***REMOVED***\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\p
 | `TRACKING_EN` | -0.06 | 英文字间距（规范 -60/1000） |
 | `SQUEEZE_EN` | 0.90 | 英文水平压缩 |
 
-四周留白 = 0.06 × 校徽高，导出图四周透明，可直接贴到任何底色上。
+竖排另有三组常量，同样以校徽高度为 1.0：
+
+| 常量 | 值 | 含义 |
+|---|---|---|
+| `ZH_V` | 0.60 | 机构名宋体字面高 |
+| `WM_V` | 0.625 | 竖排中文校名**列宽**（字高随之约 0.71，与毛体字面匹配） |
+| `EN_V` | 0.19 | 竖排英文列字高 ÷ 中文字面高（实测素材 111/586） |
+| `ZH_V_STEP` | 1.14 | 中文竖排行距 |
+| `EN_V_STEP` | 0.72 | 英文字母步进（大写字母实际高约 0.7 em，步进须跟着收紧） |
+
+四个方向各留白 = 0.06 × 校徽高，导出图透明，可直接贴到任何底色上。竖排的英文列在中文列左侧，英文校名与机构英文名上下接续，与规范 A-4-2-5 的图例一致。
 
 ## 四、示例
 
 - `examples/org-lockup-horizontal.png`：同济医学院，横向三栏（校徽｜校名｜机构名）
 - `examples/org-lockup-two-line.png`：人工智能与自动化学院，校名在上一行、机构名在下一行
+- `examples/org-lockup-vertical.png`：同济医学院，竖排（校徽在上，中文一列、英文一列在左）
 - `examples/org-lockup-red.png`：华科红单色版
 
 ## 五、生成器不覆盖的情况
 
-- **竖式组合**（A-4-2-4）：竖排是逐字正立、英文随行旋转 90°，生成器只做横排；竖式请在 Illustrator 里用素材手工排。
 - **与其他机构并列**（A-4-2-6，校徽｜校名｜竖线｜A 机构｜B 机构）：生成器只处理单个机构，多机构并列需二次拼合。
-- **已制定自身标准的二级机构**（如同济医学院）：按规范「不得只使用二级机构标志」的要求，仍以校徽 + 校名为主体，机构名作为第三条。
+- **中外合办或已制定自身标准的二级机构**（如同济医学院）：按规范「不得只使用二级机构标志」的要求，仍以校徽 + 校名为主体，机构名作为第三条。
