@@ -15,13 +15,29 @@
   + `alaswatch.py` 看门狗 + 四份 references；`selftest.py` 20 项全通过，真实启停已在
   `emulator-5554` 上跑通。
 - 未开始：`alas-ctrl` 的 L2/L4 决策自动化（当前只提供配置能力与知识文档，不含自动编排）；
-  `alas-ctrl` 同步到 `~/.dsh/skills/`（待本轮收尾）。
+  `alas-ctrl` 同步到 `~/.dsh/skills/`（已于 2026-11-29 完成，见当日记事）。
 - 未开始：旧同步集清单的归档处置（待用户授权）。
 - 新增 `skills/poteto/`（2026-11-27）：把 Lauren Tan（@poteto）公开的 pstack 工作流改写成本机可执行的
   多 Agent 交付流水线——谓词化验收、一 PR 一 owner、只读 verifier 三态 verdict、连续 PASS 串行合并、decision log
   审计；含 4 份 references 与 `scripts/audit_log.py`。已同步到 `~/.dsh/skills/`，并用独立 subagent 试跑 Phase 0-1。
 
 ## 进度记录
+
+### 2026-11-29
+
+- 新增 `skills/hust-vi-design/`（126 文件、31.1 MB，提交 `f9ee4bf`、`9487cb4`）：华科 VI 规范应用。
+  `assets/` 为 107 个官方素材（校徽 / 简标 / 标准字 / 横竖组合 / 辅助图形 / 建筑线稿），
+  `templates/` 是按 2024 版规范预置字体与色值的 PPTX 母版（10 版式 + 10 页示例）与 DOCX 公文母版，
+  `scripts/make_org_lockup.py` 现场排二级机构标识（横式 / 双行 / 竖式）。规则来自 2024 版规范：
+  尺寸下限、安全空间、标准色、禁用清单与交付前十项自检。
+- 文档补登记：README 目录树原先只列 7 个 skill（漏 `courseware-annotator`、
+  `meeting-transcript-correction`、`conversation-import-to-dsh`），已补齐为 11 个；自建 skills 表
+  补 `hust-vi-design`；根 `AGENTS.md` 的「当前自建 skills」补 `hust-vi-design`、`agents-profile`、
+  `poteto`。
+- 安装副本补齐：`~/.dsh/skills/` 补 6 个（`hust-vi-design`、`alas-ctrl`、`courseware-annotator`、
+  `conversation-import-to-dsh`、`agents-profile`、`rhizome`）；`~/.omp/skills/` 除这 6 个再补
+  `colorful-palette`、`gbt7714-citation`、`visual-page-editor`。现两处各 11 个自建 skill、230 个
+  文件，与仓库逐文件比对一致（既有副本仅行尾不同，CRLF 归一后哈希相同，未覆盖）。
 
 ### 2026-11-27
 
@@ -98,16 +114,7 @@
 
 ## 待决事项
 
-- [ ] 旧仓库 `agent-bootstrap` 与旧同步集（`install.sh`、`install.ps1`、`extensions`）的处置
-      —— 阻塞原因：本仓库只有文档，看不到安装脚本现状；按用户裁定本轮只记录不改，需确认
-      是否归档或删除（属于删除操作，需单独授权）。
-- [ ] `agents/AGENTS.md` 是否在下一个版本的安装脚本切换后删除 —— 目前保留指针是为了不让历史
-      链接 404。阻塞原因：不知道安装脚本是否仍指向这个路径。
-- [ ] `skills/colorful-palette` 与 `agent-bootstrap/skills/colorful-palette` 已分叉 —— 以哪边为
-      准。阻塞原因：本仓库侧是改名后（提交 `22208f3`）的新版，旧仓库未跟进；需用户裁定后
-      单向删除或同步。
-- [ ] `EXTERNAL_SKILLS.md` 头部的「本机安装统计与更新日期」是否仍在维护 —— 阻塞原因：本轮
-      只读取了文件大小与目录，未逐条核对统计是否准确。
+暂无。
 
 ## 历史结论
 
@@ -118,6 +125,12 @@
   32 行，前者是更新版；内容并入 global 后降级为指针。
 - 2026-10-20：确认本仓库无代码、无构建、无测试，三种活动模式都不成立，故 `modes` 声明为 `-`；
   `platforms: windows` 只因为配置模板面向 Windows 环境。
+- 2026-11-29：三条旧账结案（用户裁定）。① `agent-bootstrap` 与旧同步集：本机 `***REMOVED***`、
+  `Desktop\Sync` 下均无该仓库，条目失去对象，不再追踪；`EXTERNAL_SKILLS.md` 另记该仓库已 archive。
+  ② `agents/AGENTS.md` 自 2026-11-20 起是 12 KB 规范正文而非指针，「安装脚本切换后删除」的条件
+  不再成立。③ `colorful-palette` 分叉以本仓库为准：旧侧仓库在本机已不存在，没有可比副本。
+- 2026-11-29：`EXTERNAL_SKILLS.md` 头部不再维护「本机安装统计与更新日期」（用户裁定），
+  只留名称 / 用途 / 安装地址；根 `AGENTS.md` 的对应规范同步改为「增减条目时更新」。
 
 ## 待观察：agents/profile 机制的止损条件
 
