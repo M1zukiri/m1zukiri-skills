@@ -39,8 +39,10 @@ contexts: -
 当前自建 skills：`rhizome`（搜索纪律）、`colorful-palette`（含 `references/` 数据）、
 `gbt7714-citation`（含 `scripts/`）、`visual-page-editor`（含 `assets/`、`references/`、`scripts/`）、
 `courseware-annotator`（含 `assets/`、`references/`、`scripts/`）、`meeting-transcript-correction`
-（含 `references/`、`scripts/`、`evals/`）、`alas-ctrl`（含 `references/`、`scripts/`、`evals/`，
-运行时状态写 `state/`，已 gitignore）、`conversation-import-to-dsh`（含 `references/`、`scripts/`）。
+（含 `references/`、`scripts/`、`evals/`）、`hust-vi-design`（含 `assets/`、`templates/`、`scripts/`，
+107 个素材、约 31 MB，仓库体积的主要来源）、`alas-ctrl`（含 `references/`、`scripts/`、`evals/`，
+运行时状态写 `state/`，已 gitignore）、`conversation-import-to-dsh`（含 `references/`、`scripts/`）、
+`agents-profile`（含 `references/`、`scripts/`）、`poteto`（含 `references/`、`scripts/`）。
 
 ## 自建 skill 规范
 
@@ -56,7 +58,7 @@ contexts: -
 ## 外部 skill 清单规范
 
 - **只登记，不镜像**：外部 skill 本体及其文件不进本仓库，只记名称、用途、安装地址、许可证。
-- 按来源分组，每组一张表；头部维护本机安装统计与更新日期，增减条目时同步更新。
+- 按来源分组，每组一张表；增减条目时同步更新。
 
 ## 配置同步
 

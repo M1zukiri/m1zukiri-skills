@@ -11,9 +11,13 @@ m1zukiri-skills/
 │   ├── colorful-palette/    # 《配色设计速查手册》配色知识库（7 色系 / 1583 方案）
 │   ├── gbt7714-citation/    # GB/T 7714—2025 参考文献著录（中英文，全文献类型）
 │   ├── visual-page-editor/  # 页面元素批注 → 源码坐标回指
+│   ├── courseware-annotator/ # 课件 PDF → 可批注工作台（按坐标问答）
+│   ├── meeting-transcript-correction/ # 录音转写校正（学术资产 / 逐字保真）
+│   ├── hust-vi-design/      # 华中科技大学 VI：素材库 + PPTX / DOCX 母版
 │   ├── alas-ctrl/           # 碧蓝航线 ALAS 脚本的控制与监控层
-│   ├── poteto/ # 多 Agent 交付流水线：owner / verifier / 串行合并
-│   └── agents-profile/      # profiles 知识库 → 项目 AGENTS.md 的内联与审计
+│   ├── conversation-import-to-dsh/ # 外部 Agent 对话 → 原生 DSH 会话
+│   ├── agents-profile/      # profiles 知识库 → 项目 AGENTS.md 的内联与审计
+│   └── poteto/              # 多 Agent 交付流水线：owner / verifier / 串行合并
 ├── EXTERNAL_SKILLS.md       # 外部下载 skills 清单：名称 / 用途 / 安装地址（按来源分组）
 ├── agents/                  # Agent 行为规范与知识库
 │   ├── AGENTS.md            # 全局行为规范正文（分发源，由 sync.ps1 同步到各 Agent 环境）
@@ -40,6 +44,7 @@ m1zukiri-skills/
 | [conversation-import-to-dsh](skills/conversation-import-to-dsh/) | 把其他 Agent 应用的历史对话（WorkBuddy / CodeBuddy 系，及任何有本地事件流的 agent）重建为原生 DSH 会话：可读、可续聊、出现在 GUI 列表。含判断来源完整性（网页分享链接只留最近约 100 轮且首轮被截断，完整历史只在本机事件流）、生成 Session v4 文件、校验、安装入账的 7 个脚本；专治导入后 `at least one tool must have defer_loading=false` 与 `system/message requires a protected first surface head` 两个坑 |
 | [agents-profile](skills/agents-profile/) | 把 `agents/profiles/` 下的跨项目知识内联进项目 `AGENTS.md`。profiles 不会被任何 Agent 自动加载，只有内联后才进入上下文；内联区带来源与内容哈希，可幂等重跑、可检测过期。审计环节强制交给 subagent 只读执行，产出 proposal 由人审阅后再机械写入 |
 | [poteto](skills/poteto/) | 把 Lauren Tan（@poteto）公开的 pstack 工作流改写成本机可执行的多 Agent 交付流水线：done 谓词化、一 PR 一 owner、只读 verifier 三态 verdict（PASS / ISSUES / BLOCKED）、只合并连续 PASS 的一段、decision log 审计漂移。含 owner / verifier brief 模板、计划模板、日志规范与 `audit_log.py` 审计脚本 |
+| [hust-vi-design](skills/hust-vi-design/) | 华中科技大学视觉标识（VI）规范应用：`assets/` 收录 107 个官方素材（校徽、简标、标准字、横竖组合、辅助图形、建筑线稿），`templates/` 是按 2024 版规范预置字体的 PPTX 母版（10 版式 + 10 页示例）与 DOCX 公文母版；`scripts/make_org_lockup.py` 现场排学院 / 中心 / 附属单位标识（横式、双行、竖式三选一）。按 2024 版规范的尺寸下限、安全空间、标准色与禁用规则出图，附交付前十项自检 |
 
 ## 外部 skills
 
