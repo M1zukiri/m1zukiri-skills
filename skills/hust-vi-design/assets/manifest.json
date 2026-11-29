@@ -1,0 +1,1097 @@
+{
+  "brand": "华中科技大学 Huazhong University of Science and Technology",
+  "generated": "2026-11-29",
+  "note": "资产取自官方《视觉标识使用规范》配套图片文件（RGB 颜色模式 PNG，透明底）。CMYK 印刷源见原始 zip。",
+  "colors": {
+    "hust_red": {
+      "cmyk": "10/100/100/5",
+      "rgb": "210/11/23",
+      "hex": "#D20B17",
+      "pantone": "485C"
+    },
+    "hust_blue": {
+      "cmyk": "100/74/27/0",
+      "rgb": "0/75/132",
+      "hex": "#004B84",
+      "pantone": "2955C"
+    },
+    "deep_gray": {
+      "cmyk": "0/0/0/80",
+      "rgb": "87/87/87",
+      "hex": "#575757",
+      "pantone": "Cool Gray 10C"
+    }
+  },
+  "assets": [
+    {
+      "id": "b2-1-1-mao-statue-line",
+      "group": "architecture",
+      "path": "assets/architecture/b2-1-1-mao-statue-line.png",
+      "name_zh": "毛主席像（线稿）",
+      "usage": "建筑线稿装饰；可填色但不得破坏比例",
+      "width": 2595,
+      "height": 4000,
+      "bytes": 423668
+    },
+    {
+      "id": "b2-1-1-mao-statue-white",
+      "group": "architecture",
+      "path": "assets/architecture/b2-1-1-mao-statue-white.png",
+      "name_zh": "毛主席像（白底）",
+      "usage": "建筑线稿装饰；可填色但不得破坏比例",
+      "width": 2598,
+      "height": 4000,
+      "bytes": 1151010
+    },
+    {
+      "id": "b2-1-1-nanyilou",
+      "group": "architecture",
+      "path": "assets/architecture/b2-1-1-nanyilou.png",
+      "name_zh": "南一楼",
+      "usage": "建筑线稿装饰；可填色但不得破坏比例",
+      "width": 4000,
+      "height": 2692,
+      "bytes": 381028
+    },
+    {
+      "id": "b2-1-1-nanyilou-narrow",
+      "group": "architecture",
+      "path": "assets/architecture/b2-1-1-nanyilou-narrow.png",
+      "name_zh": "南一楼（窄幅）",
+      "usage": "建筑线稿装饰；可填色但不得破坏比例",
+      "width": 4000,
+      "height": 961,
+      "bytes": 88040
+    },
+    {
+      "id": "b2-1-1-nanyilou-statue",
+      "group": "architecture",
+      "path": "assets/architecture/b2-1-1-nanyilou-statue.png",
+      "name_zh": "南一楼 + 毛主席像",
+      "usage": "建筑线稿装饰；可填色但不得破坏比例",
+      "width": 4000,
+      "height": 978,
+      "bytes": 223169
+    },
+    {
+      "id": "b2-1-1-nanyilou-wide",
+      "group": "architecture",
+      "path": "assets/architecture/b2-1-1-nanyilou-wide.png",
+      "name_zh": "南一楼（宽幅）",
+      "usage": "建筑线稿装饰；可填色但不得破坏比例",
+      "width": 4000,
+      "height": 646,
+      "bytes": 71681
+    },
+    {
+      "id": "b2-1-10-yoga-hall",
+      "group": "architecture",
+      "path": "assets/architecture/b2-1-10-yoga-hall.png",
+      "name_zh": "瑜珈草堂",
+      "usage": "建筑线稿装饰；可填色但不得破坏比例",
+      "width": 4000,
+      "height": 1125,
+      "bytes": 130966
+    },
+    {
+      "id": "b2-1-11-wuhan-optics",
+      "group": "architecture",
+      "path": "assets/architecture/b2-1-11-wuhan-optics.png",
+      "name_zh": "武汉光电国家研究中心",
+      "usage": "建筑线稿装饰；可填色但不得破坏比例",
+      "width": 4000,
+      "height": 2790,
+      "bytes": 387453
+    },
+    {
+      "id": "b2-1-12-precision-gravity",
+      "group": "architecture",
+      "path": "assets/architecture/b2-1-12-precision-gravity.png",
+      "name_zh": "精密重力测量设施",
+      "usage": "建筑线稿装饰；可填色但不得破坏比例",
+      "width": 4000,
+      "height": 1746,
+      "bytes": 225690
+    },
+    {
+      "id": "b2-1-13-pulsed-magnet",
+      "group": "architecture",
+      "path": "assets/architecture/b2-1-13-pulsed-magnet.png",
+      "name_zh": "国家脉冲强磁场科学中心",
+      "usage": "建筑线稿装饰；可填色但不得破坏比例",
+      "width": 4000,
+      "height": 739,
+      "bytes": 108710
+    },
+    {
+      "id": "b2-1-14-digital-manufacturing",
+      "group": "architecture",
+      "path": "assets/architecture/b2-1-14-digital-manufacturing.png",
+      "name_zh": "数字化设计与制造创新中心",
+      "usage": "建筑线稿装饰；可填色但不得破坏比例",
+      "width": 4000,
+      "height": 1382,
+      "bytes": 217399
+    },
+    {
+      "id": "b2-1-2-history-hall",
+      "group": "architecture",
+      "path": "assets/architecture/b2-1-2-history-hall.png",
+      "name_zh": "校史陈列馆",
+      "usage": "建筑线稿装饰；可填色但不得破坏比例",
+      "width": 4000,
+      "height": 1486,
+      "bytes": 234382
+    },
+    {
+      "id": "b2-1-3-monument-narrow",
+      "group": "architecture",
+      "path": "assets/architecture/b2-1-3-monument-narrow.png",
+      "name_zh": "建校纪念碑（窄幅）",
+      "usage": "建筑线稿装饰；可填色但不得破坏比例",
+      "width": 4000,
+      "height": 2960,
+      "bytes": 306246
+    },
+    {
+      "id": "b2-1-3-monument-wide",
+      "group": "architecture",
+      "path": "assets/architecture/b2-1-3-monument-wide.png",
+      "name_zh": "建校纪念碑（宽幅）",
+      "usage": "建筑线稿装饰；可填色但不得破坏比例",
+      "width": 4000,
+      "height": 2259,
+      "bytes": 235699
+    },
+    {
+      "id": "b2-1-4-zuiwan-pavilion",
+      "group": "architecture",
+      "path": "assets/architecture/b2-1-4-zuiwan-pavilion.png",
+      "name_zh": "醉晚亭",
+      "usage": "建筑线稿装饰；可填色但不得破坏比例",
+      "width": 4000,
+      "height": 2627,
+      "bytes": 345493
+    },
+    {
+      "id": "b2-1-4-zuiwan-pavilion-only",
+      "group": "architecture",
+      "path": "assets/architecture/b2-1-4-zuiwan-pavilion-only.png",
+      "name_zh": "醉晚亭（单体）",
+      "usage": "建筑线稿装饰；可填色但不得破坏比例",
+      "width": 4833,
+      "height": 4000,
+      "bytes": 509457
+    },
+    {
+      "id": "b2-1-5-library",
+      "group": "architecture",
+      "path": "assets/architecture/b2-1-5-library.png",
+      "name_zh": "图书馆",
+      "usage": "建筑线稿装饰；可填色但不得破坏比例",
+      "width": 4000,
+      "height": 1469,
+      "bytes": 106314
+    },
+    {
+      "id": "b2-1-6-celebrity-garden",
+      "group": "architecture",
+      "path": "assets/architecture/b2-1-6-celebrity-garden.png",
+      "name_zh": "名人园",
+      "usage": "建筑线稿装饰；可填色但不得破坏比例",
+      "width": 4000,
+      "height": 2558,
+      "bytes": 443377
+    },
+    {
+      "id": "b2-1-6-celebrity-garden-statue",
+      "group": "architecture",
+      "path": "assets/architecture/b2-1-6-celebrity-garden-statue.png",
+      "name_zh": "名人园（雕像）",
+      "usage": "建筑线稿装饰；可填色但不得破坏比例",
+      "width": 4000,
+      "height": 2540,
+      "bytes": 415753
+    },
+    {
+      "id": "b2-1-6-celebrity-garden-stone",
+      "group": "architecture",
+      "path": "assets/architecture/b2-1-6-celebrity-garden-stone.png",
+      "name_zh": "名人园（石）",
+      "usage": "建筑线稿装饰；可填色但不得破坏比例",
+      "width": 3360,
+      "height": 4000,
+      "bytes": 628906
+    },
+    {
+      "id": "b2-1-7-guanggu-gym",
+      "group": "architecture",
+      "path": "assets/architecture/b2-1-7-guanggu-gym.png",
+      "name_zh": "光谷体育馆",
+      "usage": "建筑线稿装饰；可填色但不得破坏比例",
+      "width": 4000,
+      "height": 1168,
+      "bytes": 208396
+    },
+    {
+      "id": "b2-1-8-natatorium",
+      "group": "architecture",
+      "path": "assets/architecture/b2-1-8-natatorium.png",
+      "name_zh": "游泳馆",
+      "usage": "建筑线稿装饰；可填色但不得破坏比例",
+      "width": 4000,
+      "height": 1257,
+      "bytes": 369819
+    },
+    {
+      "id": "b2-1-9-einstein-square",
+      "group": "architecture",
+      "path": "assets/architecture/b2-1-9-einstein-square.png",
+      "name_zh": "爱因斯坦广场",
+      "usage": "建筑线稿装饰；可填色但不得破坏比例",
+      "width": 4000,
+      "height": 1482,
+      "bytes": 203841
+    },
+    {
+      "id": "b2-1-9-einstein-statue",
+      "group": "architecture",
+      "path": "assets/architecture/b2-1-9-einstein-statue.png",
+      "name_zh": "爱因斯坦雕像",
+      "usage": "建筑线稿装饰；可填色但不得破坏比例",
+      "width": 2369,
+      "height": 4000,
+      "bytes": 471921
+    },
+    {
+      "id": "b2-2-1-tongji-gate",
+      "group": "architecture",
+      "path": "assets/architecture/b2-2-1-tongji-gate.png",
+      "name_zh": "同济校区大门",
+      "usage": "建筑线稿装饰；可填色但不得破坏比例",
+      "width": 4000,
+      "height": 3083,
+      "bytes": 263311
+    },
+    {
+      "id": "b2-2-2-bizhu-corridor",
+      "group": "architecture",
+      "path": "assets/architecture/b2-2-2-bizhu-corridor.png",
+      "name_zh": "碧珠长廊",
+      "usage": "建筑线稿装饰；可填色但不得破坏比例",
+      "width": 3372,
+      "height": 4000,
+      "bytes": 316075
+    },
+    {
+      "id": "b2-2-2-tongji-bizhu-corridor",
+      "group": "architecture",
+      "path": "assets/architecture/b2-2-2-tongji-bizhu-corridor.png",
+      "name_zh": "德文医学堂与碧珠长廊",
+      "usage": "建筑线稿装饰；可填色但不得破坏比例",
+      "width": 4000,
+      "height": 1958,
+      "bytes": 245667
+    },
+    {
+      "id": "b2-2-2-tongji-medical-hall",
+      "group": "architecture",
+      "path": "assets/architecture/b2-2-2-tongji-medical-hall.png",
+      "name_zh": "同济德文医学堂",
+      "usage": "建筑线稿装饰；可填色但不得破坏比例",
+      "width": 4000,
+      "height": 3245,
+      "bytes": 341931
+    },
+    {
+      "id": "emblem-black",
+      "group": "emblem",
+      "path": "assets/emblem/emblem-black.png",
+      "name_zh": "校徽墨稿",
+      "usage": "单色黑，传真、刻印、单色印刷",
+      "width": 2000,
+      "height": 1518,
+      "bytes": 349455
+    },
+    {
+      "id": "emblem-black-onwhite",
+      "group": "emblem",
+      "path": "assets/emblem/emblem-black-onwhite.png",
+      "name_zh": "校徽墨稿（白底）",
+      "usage": "自带白底，用于彩色杂底",
+      "width": 2000,
+      "height": 1518,
+      "bytes": 382462
+    },
+    {
+      "id": "emblem-color",
+      "group": "emblem",
+      "path": "assets/emblem/emblem-color.png",
+      "name_zh": "标准彩色校徽",
+      "usage": "首选标志；白底或浅色底",
+      "width": 2000,
+      "height": 1518,
+      "bytes": 368015
+    },
+    {
+      "id": "emblem-color-onwhite",
+      "group": "emblem",
+      "path": "assets/emblem/emblem-color-onwhite.png",
+      "name_zh": "标准彩色校徽（白底）",
+      "usage": "自带白底，用于彩色杂底",
+      "width": 2000,
+      "height": 1518,
+      "bytes": 404414
+    },
+    {
+      "id": "emblem-color-small",
+      "group": "emblem",
+      "path": "assets/emblem/emblem-color-small.png",
+      "name_zh": "校徽视觉修正稿",
+      "usage": "成品高度 15-25mm 时替换标准稿",
+      "width": 2000,
+      "height": 1519,
+      "bytes": 367453
+    },
+    {
+      "id": "emblem-color-small-onwhite",
+      "group": "emblem",
+      "path": "assets/emblem/emblem-color-small-onwhite.png",
+      "name_zh": "校徽修正稿（白底）",
+      "usage": "小尺寸 + 彩色杂底",
+      "width": 2000,
+      "height": 1519,
+      "bytes": 404232
+    },
+    {
+      "id": "emblem-red",
+      "group": "emblem",
+      "path": "assets/emblem/emblem-red.png",
+      "name_zh": "校徽朱稿",
+      "usage": "单色红，节日庆典或指定场合",
+      "width": 2000,
+      "height": 1518,
+      "bytes": 349469
+    },
+    {
+      "id": "emblem-red-onwhite",
+      "group": "emblem",
+      "path": "assets/emblem/emblem-red-onwhite.png",
+      "name_zh": "校徽朱稿（白底）",
+      "usage": "自带白底，用于彩色杂底",
+      "width": 2000,
+      "height": 1518,
+      "bytes": 383098
+    },
+    {
+      "id": "emblem-white",
+      "group": "emblem",
+      "path": "assets/emblem/emblem-white.png",
+      "name_zh": "校徽反白稿",
+      "usage": "深色底或与标志色接近时",
+      "width": 2000,
+      "height": 1518,
+      "bytes": 327809
+    },
+    {
+      "id": "motif-book",
+      "group": "graphics",
+      "path": "assets/graphics/motif-book.png",
+      "name_zh": "辅助图形·书页瓦片",
+      "usage": "取书籍书页形；比例 3y:y",
+      "width": 2000,
+      "height": 667,
+      "bytes": 60574
+    },
+    {
+      "id": "motif-mountain",
+      "group": "graphics",
+      "path": "assets/graphics/motif-mountain.png",
+      "name_zh": "辅助图形·山形",
+      "usage": "取喻家山轮廓；比例 2.8x:1x",
+      "width": 2000,
+      "height": 715,
+      "bytes": 64624
+    },
+    {
+      "id": "motif-water",
+      "group": "graphics",
+      "path": "assets/graphics/motif-water.png",
+      "name_zh": "辅助图形·水纹",
+      "usage": "取长江汉水波纹；比例 2.1x:0.5x",
+      "width": 2000,
+      "height": 479,
+      "bytes": 51034
+    },
+    {
+      "id": "pattern-book-grid",
+      "group": "graphics",
+      "path": "assets/graphics/pattern-book-grid.png",
+      "name_zh": "辅助底纹·书页网格",
+      "usage": "书页瓦片正铺密纹",
+      "width": 4000,
+      "height": 2531,
+      "bytes": 413762
+    },
+    {
+      "id": "pattern-book-stagger",
+      "group": "graphics",
+      "path": "assets/graphics/pattern-book-stagger.png",
+      "name_zh": "辅助底纹·书页交错",
+      "usage": "书页瓦片错铺密纹",
+      "width": 4000,
+      "height": 2433,
+      "bytes": 385675
+    },
+    {
+      "id": "pattern-landscape",
+      "group": "graphics",
+      "path": "assets/graphics/pattern-landscape.png",
+      "name_zh": "辅助底纹·山水",
+      "usage": "山形与水纹交替密铺，用于大面积背景",
+      "width": 4000,
+      "height": 2644,
+      "bytes": 422495
+    },
+    {
+      "id": "en-horizontal-black",
+      "group": "lockup",
+      "path": "assets/lockup/en-horizontal-black.png",
+      "name_zh": "英文左右组合",
+      "usage": "仅英文校名",
+      "width": 4000,
+      "height": 751,
+      "bytes": 208432
+    },
+    {
+      "id": "en-horizontal-color",
+      "group": "lockup",
+      "path": "assets/lockup/en-horizontal-color.png",
+      "name_zh": "英文左右组合",
+      "usage": "仅英文校名",
+      "width": 4000,
+      "height": 751,
+      "bytes": 215677
+    },
+    {
+      "id": "en-horizontal-red",
+      "group": "lockup",
+      "path": "assets/lockup/en-horizontal-red.png",
+      "name_zh": "英文左右组合",
+      "usage": "仅英文校名",
+      "width": 4000,
+      "height": 751,
+      "bytes": 208510
+    },
+    {
+      "id": "en-horizontal-white",
+      "group": "lockup",
+      "path": "assets/lockup/en-horizontal-white.png",
+      "name_zh": "英文左右组合",
+      "usage": "仅英文校名",
+      "width": 4000,
+      "height": 751,
+      "bytes": 204309
+    },
+    {
+      "id": "en-vertical-1-black",
+      "group": "lockup",
+      "path": "assets/lockup/en-vertical-1-black.png",
+      "name_zh": "英文上下组合（一）",
+      "usage": "仅英文校名，上下式",
+      "width": 884,
+      "height": 4000,
+      "bytes": 374810
+    },
+    {
+      "id": "en-vertical-1-color",
+      "group": "lockup",
+      "path": "assets/lockup/en-vertical-1-color.png",
+      "name_zh": "英文上下组合（一）",
+      "usage": "仅英文校名，上下式",
+      "width": 884,
+      "height": 4000,
+      "bytes": 378772
+    },
+    {
+      "id": "en-vertical-1-red",
+      "group": "lockup",
+      "path": "assets/lockup/en-vertical-1-red.png",
+      "name_zh": "英文上下组合（一）",
+      "usage": "仅英文校名，上下式",
+      "width": 884,
+      "height": 4000,
+      "bytes": 374845
+    },
+    {
+      "id": "en-vertical-1-white",
+      "group": "lockup",
+      "path": "assets/lockup/en-vertical-1-white.png",
+      "name_zh": "英文上下组合（一）",
+      "usage": "仅英文校名，上下式",
+      "width": 884,
+      "height": 4000,
+      "bytes": 359461
+    },
+    {
+      "id": "en-vertical-2-black",
+      "group": "lockup",
+      "path": "assets/lockup/en-vertical-2-black.png",
+      "name_zh": "英文上下组合（二）",
+      "usage": "仅英文校名，竖向版式",
+      "width": 4000,
+      "height": 2239,
+      "bytes": 411893
+    },
+    {
+      "id": "en-vertical-2-color",
+      "group": "lockup",
+      "path": "assets/lockup/en-vertical-2-color.png",
+      "name_zh": "英文上下组合（二）",
+      "usage": "仅英文校名，竖向版式",
+      "width": 4000,
+      "height": 2239,
+      "bytes": 422304
+    },
+    {
+      "id": "en-vertical-2-red",
+      "group": "lockup",
+      "path": "assets/lockup/en-vertical-2-red.png",
+      "name_zh": "英文上下组合（二）",
+      "usage": "仅英文校名，竖向版式",
+      "width": 4000,
+      "height": 2239,
+      "bytes": 412072
+    },
+    {
+      "id": "en-vertical-2-white",
+      "group": "lockup",
+      "path": "assets/lockup/en-vertical-2-white.png",
+      "name_zh": "英文上下组合（二）",
+      "usage": "仅英文校名，竖向版式",
+      "width": 4000,
+      "height": 2239,
+      "bytes": 406153
+    },
+    {
+      "id": "zh-en-horizontal-black",
+      "group": "lockup",
+      "path": "assets/lockup/zh-en-horizontal-black.png",
+      "name_zh": "中英文左右组合",
+      "usage": "首选组合，横式",
+      "width": 4000,
+      "height": 938,
+      "bytes": 259129
+    },
+    {
+      "id": "zh-en-horizontal-color",
+      "group": "lockup",
+      "path": "assets/lockup/zh-en-horizontal-color.png",
+      "name_zh": "中英文左右组合",
+      "usage": "首选组合，横式",
+      "width": 4000,
+      "height": 938,
+      "bytes": 273511
+    },
+    {
+      "id": "zh-en-horizontal-red",
+      "group": "lockup",
+      "path": "assets/lockup/zh-en-horizontal-red.png",
+      "name_zh": "中英文左右组合",
+      "usage": "首选组合，横式",
+      "width": 4000,
+      "height": 938,
+      "bytes": 259088
+    },
+    {
+      "id": "zh-en-horizontal-white",
+      "group": "lockup",
+      "path": "assets/lockup/zh-en-horizontal-white.png",
+      "name_zh": "中英文左右组合",
+      "usage": "首选组合，横式",
+      "width": 4000,
+      "height": 938,
+      "bytes": 258762
+    },
+    {
+      "id": "zh-en-vertical-1-black",
+      "group": "lockup",
+      "path": "assets/lockup/zh-en-vertical-1-black.png",
+      "name_zh": "中英文上下组合（一）",
+      "usage": "校徽在上，中英文上下排列",
+      "width": 865,
+      "height": 4000,
+      "bytes": 406606
+    },
+    {
+      "id": "zh-en-vertical-1-color",
+      "group": "lockup",
+      "path": "assets/lockup/zh-en-vertical-1-color.png",
+      "name_zh": "中英文上下组合（一）",
+      "usage": "校徽在上，中英文上下排列",
+      "width": 865,
+      "height": 4000,
+      "bytes": 419522
+    },
+    {
+      "id": "zh-en-vertical-1-red",
+      "group": "lockup",
+      "path": "assets/lockup/zh-en-vertical-1-red.png",
+      "name_zh": "中英文上下组合（一）",
+      "usage": "校徽在上，中英文上下排列",
+      "width": 865,
+      "height": 4000,
+      "bytes": 406665
+    },
+    {
+      "id": "zh-en-vertical-1-white",
+      "group": "lockup",
+      "path": "assets/lockup/zh-en-vertical-1-white.png",
+      "name_zh": "中英文上下组合（一）",
+      "usage": "校徽在上，中英文上下排列",
+      "width": 865,
+      "height": 4000,
+      "bytes": 394868
+    },
+    {
+      "id": "zh-en-vertical-2-black",
+      "group": "lockup",
+      "path": "assets/lockup/zh-en-vertical-2-black.png",
+      "name_zh": "中英文上下组合（二）",
+      "usage": "竖向版式",
+      "width": 4000,
+      "height": 2843,
+      "bytes": 505896
+    },
+    {
+      "id": "zh-en-vertical-2-color",
+      "group": "lockup",
+      "path": "assets/lockup/zh-en-vertical-2-color.png",
+      "name_zh": "中英文上下组合（二）",
+      "usage": "竖向版式",
+      "width": 4000,
+      "height": 2843,
+      "bytes": 515779
+    },
+    {
+      "id": "zh-en-vertical-2-red",
+      "group": "lockup",
+      "path": "assets/lockup/zh-en-vertical-2-red.png",
+      "name_zh": "中英文上下组合（二）",
+      "usage": "竖向版式",
+      "width": 4000,
+      "height": 2843,
+      "bytes": 506197
+    },
+    {
+      "id": "zh-en-vertical-2-white",
+      "group": "lockup",
+      "path": "assets/lockup/zh-en-vertical-2-white.png",
+      "name_zh": "中英文上下组合（二）",
+      "usage": "竖向版式",
+      "width": 4000,
+      "height": 2843,
+      "bytes": 506461
+    },
+    {
+      "id": "zh-horizontal-black",
+      "group": "lockup",
+      "path": "assets/lockup/zh-horizontal-black.png",
+      "name_zh": "中文左右组合",
+      "usage": "仅中文校名",
+      "width": 4000,
+      "height": 826,
+      "bytes": 216166
+    },
+    {
+      "id": "zh-horizontal-color",
+      "group": "lockup",
+      "path": "assets/lockup/zh-horizontal-color.png",
+      "name_zh": "中文左右组合",
+      "usage": "仅中文校名",
+      "width": 4000,
+      "height": 826,
+      "bytes": 229037
+    },
+    {
+      "id": "zh-horizontal-red",
+      "group": "lockup",
+      "path": "assets/lockup/zh-horizontal-red.png",
+      "name_zh": "中文左右组合",
+      "usage": "仅中文校名",
+      "width": 4000,
+      "height": 826,
+      "bytes": 216217
+    },
+    {
+      "id": "zh-horizontal-white",
+      "group": "lockup",
+      "path": "assets/lockup/zh-horizontal-white.png",
+      "name_zh": "中文左右组合",
+      "usage": "仅中文校名",
+      "width": 4000,
+      "height": 826,
+      "bytes": 216213
+    },
+    {
+      "id": "zh-vertical-1-black",
+      "group": "lockup",
+      "path": "assets/lockup/zh-vertical-1-black.png",
+      "name_zh": "中文上下组合（一）",
+      "usage": "仅中文校名，上下式",
+      "width": 791,
+      "height": 4000,
+      "bytes": 338849
+    },
+    {
+      "id": "zh-vertical-1-color",
+      "group": "lockup",
+      "path": "assets/lockup/zh-vertical-1-color.png",
+      "name_zh": "中文上下组合（一）",
+      "usage": "仅中文校名，上下式",
+      "width": 791,
+      "height": 4000,
+      "bytes": 342361
+    },
+    {
+      "id": "zh-vertical-1-red",
+      "group": "lockup",
+      "path": "assets/lockup/zh-vertical-1-red.png",
+      "name_zh": "中文上下组合（一）",
+      "usage": "仅中文校名，上下式",
+      "width": 791,
+      "height": 4000,
+      "bytes": 338614
+    },
+    {
+      "id": "zh-vertical-1-white",
+      "group": "lockup",
+      "path": "assets/lockup/zh-vertical-1-white.png",
+      "name_zh": "中文上下组合（一）",
+      "usage": "仅中文校名，上下式",
+      "width": 791,
+      "height": 4000,
+      "bytes": 328004
+    },
+    {
+      "id": "zh-vertical-2-black",
+      "group": "lockup",
+      "path": "assets/lockup/zh-vertical-2-black.png",
+      "name_zh": "中文上下组合（二）",
+      "usage": "仅中文校名，竖向版式",
+      "width": 4000,
+      "height": 2549,
+      "bytes": 451751
+    },
+    {
+      "id": "zh-vertical-2-color",
+      "group": "lockup",
+      "path": "assets/lockup/zh-vertical-2-color.png",
+      "name_zh": "中文上下组合（二）",
+      "usage": "仅中文校名，竖向版式",
+      "width": 4000,
+      "height": 2549,
+      "bytes": 461480
+    },
+    {
+      "id": "zh-vertical-2-red",
+      "group": "lockup",
+      "path": "assets/lockup/zh-vertical-2-red.png",
+      "name_zh": "中文上下组合（二）",
+      "usage": "仅中文校名，竖向版式",
+      "width": 4000,
+      "height": 2549,
+      "bytes": 451681
+    },
+    {
+      "id": "zh-vertical-2-white",
+      "group": "lockup",
+      "path": "assets/lockup/zh-vertical-2-white.png",
+      "name_zh": "中文上下组合（二）",
+      "usage": "仅中文校名，竖向版式",
+      "width": 4000,
+      "height": 2549,
+      "bytes": 451800
+    },
+    {
+      "id": "monogram-black",
+      "group": "monogram",
+      "path": "assets/monogram/monogram-black.png",
+      "name_zh": "简标墨稿",
+      "usage": "单色黑简标",
+      "width": 2000,
+      "height": 1027,
+      "bytes": 111478
+    },
+    {
+      "id": "monogram-blue",
+      "group": "monogram",
+      "path": "assets/monogram/monogram-blue.png",
+      "name_zh": "简标原稿",
+      "usage": "华科蓝简标，横向窄条或角标",
+      "width": 2000,
+      "height": 1027,
+      "bytes": 109084
+    },
+    {
+      "id": "monogram-red",
+      "group": "monogram",
+      "path": "assets/monogram/monogram-red.png",
+      "name_zh": "简标朱稿",
+      "usage": "华科红简标",
+      "width": 2000,
+      "height": 1027,
+      "bytes": 111551
+    },
+    {
+      "id": "monogram-white",
+      "group": "monogram",
+      "path": "assets/monogram/monogram-white.png",
+      "name_zh": "简标反白稿",
+      "usage": "深色底简标",
+      "width": 2000,
+      "height": 1027,
+      "bytes": 111040
+    },
+    {
+      "id": "cn-horizontal-black",
+      "group": "wordmark",
+      "path": "assets/wordmark/cn-horizontal-black.png",
+      "name_zh": "中文校名横式（墨稿）",
+      "usage": "横式中文校名，单色黑",
+      "width": 4000,
+      "height": 802,
+      "bytes": 145983
+    },
+    {
+      "id": "cn-horizontal-color",
+      "group": "wordmark",
+      "path": "assets/wordmark/cn-horizontal-color.png",
+      "name_zh": "中文校名横式（华科蓝）",
+      "usage": "横式中文校名",
+      "width": 4000,
+      "height": 802,
+      "bytes": 144278
+    },
+    {
+      "id": "cn-horizontal-red",
+      "group": "wordmark",
+      "path": "assets/wordmark/cn-horizontal-red.png",
+      "name_zh": "中文校名横式（华科红）",
+      "usage": "横式中文校名，红",
+      "width": 4000,
+      "height": 802,
+      "bytes": 146107
+    },
+    {
+      "id": "cn-horizontal-white",
+      "group": "wordmark",
+      "path": "assets/wordmark/cn-horizontal-white.png",
+      "name_zh": "中文校名横式（反白）",
+      "usage": "横式中文校名，深底反白",
+      "width": 4000,
+      "height": 802,
+      "bytes": 145909
+    },
+    {
+      "id": "cn-vertical-black",
+      "group": "wordmark",
+      "path": "assets/wordmark/cn-vertical-black.png",
+      "name_zh": "中文校名竖式（墨稿）",
+      "usage": "竖式中文校名，单色黑",
+      "width": 586,
+      "height": 4000,
+      "bytes": 243739
+    },
+    {
+      "id": "cn-vertical-color",
+      "group": "wordmark",
+      "path": "assets/wordmark/cn-vertical-color.png",
+      "name_zh": "中文校名竖式（华科蓝）",
+      "usage": "竖式中文校名",
+      "width": 586,
+      "height": 4000,
+      "bytes": 241458
+    },
+    {
+      "id": "cn-vertical-red",
+      "group": "wordmark",
+      "path": "assets/wordmark/cn-vertical-red.png",
+      "name_zh": "中文校名竖式（华科红）",
+      "usage": "竖式中文校名，红",
+      "width": 586,
+      "height": 4000,
+      "bytes": 243579
+    },
+    {
+      "id": "cn-vertical-white",
+      "group": "wordmark",
+      "path": "assets/wordmark/cn-vertical-white.png",
+      "name_zh": "中文校名竖式（反白）",
+      "usage": "竖式中文校名，深底反白",
+      "width": 586,
+      "height": 4000,
+      "bytes": 249129
+    },
+    {
+      "id": "en-horizontal-black",
+      "group": "wordmark",
+      "path": "assets/wordmark/en-horizontal-black.png",
+      "name_zh": "英文校名横式（墨稿）",
+      "usage": "横式英文校名，单色黑",
+      "width": 4000,
+      "height": 111,
+      "bytes": 43960
+    },
+    {
+      "id": "en-horizontal-color",
+      "group": "wordmark",
+      "path": "assets/wordmark/en-horizontal-color.png",
+      "name_zh": "英文校名横式（华科蓝）",
+      "usage": "横式英文校名",
+      "width": 4000,
+      "height": 111,
+      "bytes": 44034
+    },
+    {
+      "id": "en-horizontal-red",
+      "group": "wordmark",
+      "path": "assets/wordmark/en-horizontal-red.png",
+      "name_zh": "英文校名横式（华科红）",
+      "usage": "横式英文校名，红",
+      "width": 4000,
+      "height": 111,
+      "bytes": 43967
+    },
+    {
+      "id": "en-horizontal-stacked-black",
+      "group": "wordmark",
+      "path": "assets/wordmark/en-horizontal-stacked-black.png",
+      "name_zh": "英文校名横式断行（墨稿）",
+      "usage": "窄幅两行英文，单色黑",
+      "width": 4000,
+      "height": 560,
+      "bytes": 118902
+    },
+    {
+      "id": "en-horizontal-stacked-color",
+      "group": "wordmark",
+      "path": "assets/wordmark/en-horizontal-stacked-color.png",
+      "name_zh": "英文校名横式断行（华科蓝）",
+      "usage": "窄幅两行英文",
+      "width": 4000,
+      "height": 560,
+      "bytes": 118346
+    },
+    {
+      "id": "en-horizontal-stacked-red",
+      "group": "wordmark",
+      "path": "assets/wordmark/en-horizontal-stacked-red.png",
+      "name_zh": "英文校名横式断行（华科红）",
+      "usage": "窄幅两行英文，红",
+      "width": 4000,
+      "height": 560,
+      "bytes": 118948
+    },
+    {
+      "id": "en-horizontal-stacked-white",
+      "group": "wordmark",
+      "path": "assets/wordmark/en-horizontal-stacked-white.png",
+      "name_zh": "英文校名横式断行（反白）",
+      "usage": "窄幅两行英文，深底反白",
+      "width": 4000,
+      "height": 560,
+      "bytes": 119775
+    },
+    {
+      "id": "en-horizontal-white",
+      "group": "wordmark",
+      "path": "assets/wordmark/en-horizontal-white.png",
+      "name_zh": "英文校名横式（反白）",
+      "usage": "横式英文校名，深底反白",
+      "width": 4000,
+      "height": 111,
+      "bytes": 44099
+    },
+    {
+      "id": "en-vertical-black",
+      "group": "wordmark",
+      "path": "assets/wordmark/en-vertical-black.png",
+      "name_zh": "英文校名竖式（墨稿）",
+      "usage": "竖式英文校名，单色黑",
+      "width": 111,
+      "height": 4000,
+      "bytes": 146031
+    },
+    {
+      "id": "en-vertical-color",
+      "group": "wordmark",
+      "path": "assets/wordmark/en-vertical-color.png",
+      "name_zh": "英文校名竖式（华科蓝）",
+      "usage": "竖式英文校名",
+      "width": 111,
+      "height": 4000,
+      "bytes": 145059
+    },
+    {
+      "id": "en-vertical-red",
+      "group": "wordmark",
+      "path": "assets/wordmark/en-vertical-red.png",
+      "name_zh": "英文校名竖式（华科红）",
+      "usage": "竖式英文校名，红",
+      "width": 111,
+      "height": 4000,
+      "bytes": 145674
+    },
+    {
+      "id": "en-vertical-stacked-black",
+      "group": "wordmark",
+      "path": "assets/wordmark/en-vertical-stacked-black.png",
+      "name_zh": "英文校名竖式断行（墨稿）",
+      "usage": "窄幅竖排英文，单色黑",
+      "width": 560,
+      "height": 4000,
+      "bytes": 263192
+    },
+    {
+      "id": "en-vertical-stacked-color",
+      "group": "wordmark",
+      "path": "assets/wordmark/en-vertical-stacked-color.png",
+      "name_zh": "英文校名竖式断行（华科蓝）",
+      "usage": "窄幅竖排英文",
+      "width": 560,
+      "height": 4000,
+      "bytes": 260222
+    },
+    {
+      "id": "en-vertical-stacked-red",
+      "group": "wordmark",
+      "path": "assets/wordmark/en-vertical-stacked-red.png",
+      "name_zh": "英文校名竖式断行（华科红）",
+      "usage": "窄幅竖排英文，红",
+      "width": 560,
+      "height": 4000,
+      "bytes": 263217
+    },
+    {
+      "id": "en-vertical-stacked-white",
+      "group": "wordmark",
+      "path": "assets/wordmark/en-vertical-stacked-white.png",
+      "name_zh": "英文校名竖式断行（反白）",
+      "usage": "窄幅竖排英文，深底反白",
+      "width": 560,
+      "height": 4000,
+      "bytes": 265301
+    },
+    {
+      "id": "en-vertical-white",
+      "group": "wordmark",
+      "path": "assets/wordmark/en-vertical-white.png",
+      "name_zh": "英文校名竖式（反白）",
+      "usage": "竖式英文校名，深底反白",
+      "width": 111,
+      "height": 4000,
+      "bytes": 143690
+    }
+  ]
+}
