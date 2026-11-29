@@ -62,6 +62,8 @@ def cmd_list(args) -> int:
 def _wanted_from_declaration(text: str, profiles: dict[str, L.Profile]) -> list[tuple[str, L.Section]]:
     wanted: list[tuple[str, L.Section]] = []
     for rel in L.parse_declaration(text):
+        if rel.startswith("modes/"):
+            continue
         prof = profiles.get(rel)
         if prof is None:
             print(f"  [跳过] 声明了不存在的 profile: {rel}", file=sys.stderr)
@@ -88,10 +90,14 @@ def cmd_add(args) -> int:
     new_text = L.apply_inlines(text, wanted)
 
     size = len(new_text.encode("utf-8"))
-    if size > L.INLINE_BUDGET:
-        print(f"展开后 {size} B，超过预算 {L.INLINE_BUDGET} B。未写入。", file=sys.stderr)
+    inl = L.inline_bytes(new_text)
+    if inl > L.INLINE_BUDGET:
+        print(f"内联区 {inl} B，超过预算 {L.INLINE_BUDGET} B。未写入。", file=sys.stderr)
         for rel, sec in sorted(wanted, key=lambda x: -len(x[1].body)):
             print(f"  {len(sec.body):>6} 字符  {rel}#{sec.anchor}", file=sys.stderr)
+        return 3
+    if size > L.FILE_BUDGET:
+        print(f"文件 {size} B，超过预算 {L.FILE_BUDGET} B。未写入。", file=sys.stderr)
         return 3
 
     if new_text == text:
@@ -99,13 +105,13 @@ def cmd_add(args) -> int:
         return 0
 
     if args.dry_run:
-        print(f"{pf.name}: 将展开 {len(wanted)} 段，{len(text.encode())} B -> {size} B（dry-run，未写入）")
+        print(f"{pf.name}: 将展开 {len(wanted)} 段，{len(text.encode())} B -> {size} B，内联区 {inl} B（dry-run，未写入）")
         for rel, sec in wanted:
             print(f"  + {rel}#{sec.anchor}")
         return 0
 
-    pf.write_text(new_text, encoding="utf-8")
-    print(f"{pf.name}: 已展开 {len(wanted)} 段，{len(text.encode())} B -> {size} B")
+    L.write_preserving_eol(pf, new_text)
+    print(f"{pf.name}: 已展开 {len(wanted)} 段，{len(text.encode())} B -> {size} B，内联区 {inl} B")
     return 0
 
 
@@ -140,8 +146,12 @@ def cmd_sync(args) -> int:
 
     new_text = L.apply_inlines(text, wanted)
     size = len(new_text.encode("utf-8"))
-    if size > L.INLINE_BUDGET:
-        print(f"同步后 {size} B 超过预算 {L.INLINE_BUDGET} B。未写入。", file=sys.stderr)
+    inl = L.inline_bytes(new_text)
+    if inl > L.INLINE_BUDGET:
+        print(f"内联区 {inl} B，超过预算 {L.INLINE_BUDGET} B。未写入。", file=sys.stderr)
+        return 3
+    if size > L.FILE_BUDGET:
+        print(f"文件 {size} B，超过预算 {L.FILE_BUDGET} B。未写入。", file=sys.stderr)
         return 3
 
     if new_text == text:
@@ -149,11 +159,11 @@ def cmd_sync(args) -> int:
         return 0
 
     if args.dry_run:
-        print(f"{pf.name}: 将更新 {len(wanted)} 段，{len(text.encode())} B -> {size} B（dry-run）")
+        print(f"{pf.name}: 将更新 {len(wanted)} 段，{len(text.encode())} B -> {size} B，内联区 {inl} B（dry-run）")
         return 0
 
-    pf.write_text(new_text, encoding="utf-8")
-    print(f"{pf.name}: 已同步 {len(wanted)} 段，{len(text.encode())} B -> {size} B")
+    L.write_preserving_eol(pf, new_text)
+    print(f"{pf.name}: 已同步 {len(wanted)} 段，{len(text.encode())} B -> {size} B，内联区 {inl} B")
     return 0
 
 
@@ -209,7 +219,7 @@ def cmd_audit(args) -> int:
     print("=" * 66)
     print(f"项目文件 : {pf}")
     print(f"项目根   : {pf.parent}")
-    print(f"文件大小 : {len(text.encode('utf-8'))} B / 预算 {L.INLINE_BUDGET} B")
+    print(f"文件大小 : {len(text.encode('utf-8'))} B / 预算 {L.FILE_BUDGET} B，内联区 {L.inline_bytes(text)} B / 预算 {L.INLINE_BUDGET} B")
     print(f"声明块   : {', '.join(declared) if declared else '(无)'}")
     print(f"当前内联 : {len(inlines)} 段")
     print()
@@ -272,16 +282,20 @@ def cmd_apply(args) -> int:
 
     new_text = L.apply_inlines(text, wanted)
     size = len(new_text.encode("utf-8"))
-    if size > L.INLINE_BUDGET:
-        print(f"应用后 {size} B 超过预算 {L.INLINE_BUDGET} B。未写入。", file=sys.stderr)
+    inl = L.inline_bytes(new_text)
+    if inl > L.INLINE_BUDGET:
+        print(f"内联区 {inl} B，超过预算 {L.INLINE_BUDGET} B。未写入。", file=sys.stderr)
+        return 3
+    if size > L.FILE_BUDGET:
+        print(f"文件 {size} B，超过预算 {L.FILE_BUDGET} B。未写入。", file=sys.stderr)
         return 3
 
     if new_text == text:
         print(f"{pf.name}: 无变化")
         return 0
 
-    pf.write_text(new_text, encoding="utf-8")
-    print(f"{pf.name}: 已应用 proposal（{len(wanted)} 段内联，{len(text.encode())} B -> {size} B）")
+    L.write_preserving_eol(pf, new_text)
+    print(f"{pf.name}: 已应用 proposal（{len(wanted)} 段内联，{len(text.encode())} B -> {size} B，内联区 {inl} B）")
     for w in proposal.get("warnings", []):
         print(f"  warning: {w}")
     return 0

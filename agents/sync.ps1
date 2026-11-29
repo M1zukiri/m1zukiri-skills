@@ -1,11 +1,11 @@
 ﻿# 创建时间: 2026-11-20 13:07:44
 # 用途: 把 agents/AGENTS.md 分发到本机各 Agent 环境副本，并校验逐字节一致；
-#       可选地检查所有已知项目的内联状态。
+#       按 profiles/local/projects.txt 刷新各项目内联区，再检查内联状态。
 # 用法:
-#   .\sync.ps1              分发 + 校验 + 项目内联检查
-#   .\sync.ps1 -Check       只校验，不写入
+#   .\sync.ps1              分发 + 校验 + 刷新项目内联 + 检查
+#   .\sync.ps1 -Check       只校验与检查，不写入
 #   .\sync.ps1 -SkipPublic  跳过分发前的敏感信息扫描
-#   .\sync.ps1 -SkipProjects 跳过项目内联检查
+#   .\sync.ps1 -SkipProjects 跳过项目内联刷新与检查
 # 回滚: 目标文件在覆盖前会保存为 <目标>.bak，或直接用 git 还原本仓库。
 
 param(
@@ -77,7 +77,7 @@ foreach ($t in $targets) {
 
 Write-Host ''
 
-# 项目内联状态检查（可选）
+# 项目内联刷新与检查（可选）
 function Find-Python {
     foreach ($cand in @('python', 'python3', 'py')) {
         $cmd = Get-Command $cand -ErrorAction SilentlyContinue
@@ -94,29 +94,43 @@ function Find-Python {
 }
 
 $projectCheckFailed = $false
-if (-not $SkipProjects -and -not $Check) {
+if (-not $SkipProjects) {
     $cli = Join-Path $repo 'skills\agents-profile\scripts\profile_cli.py'
     $listFile = Join-Path $PSScriptRoot 'profiles\local\projects.txt'
     if ((Test-Path $cli) -and (Test-Path $listFile)) {
         $py = Find-Python
         if ($py) {
-            Write-Host '--- 项目内联检查 ---'
             $env:AGENTS_REPO = $repo
+
+            if (-not $Check) {
+                Write-Host '--- 项目内联刷新 ---'
+                $roots = Get-Content -LiteralPath $listFile -Encoding UTF8 |
+                    ForEach-Object { $_.Trim() } |
+                    Where-Object { $_ -and -not $_.StartsWith('#') }
+                foreach ($root in $roots) {
+                    $pyArgs = @($py.Args) + @($cli, 'sync', $root)
+                    & $py.Exe @pyArgs
+                    if ($LASTEXITCODE -ne 0) { $projectCheckFailed = $true }
+                }
+                Write-Host ''
+            }
+
+            Write-Host '--- 项目内联检查 ---'
             $pyArgs = @($py.Args) + @($cli, 'check', '--all')
             & $py.Exe @pyArgs
             if ($LASTEXITCODE -ne 0) { $projectCheckFailed = $true }
             Write-Host ''
         }
         else {
-            Write-Host '--- 项目内联检查: 跳过（未找到 Python 3） ---'
+            Write-Host '--- 项目内联刷新与检查: 跳过（未找到 Python 3） ---'
             Write-Host ''
         }
     }
 }
 
 if ($Check) {
-    if ($drift -eq 0) { Write-Host '结果: 全部一致' ; exit 0 }
-    Write-Host "结果: $drift 处与源不一致" -ForegroundColor Yellow
+    if ($drift -eq 0 -and -not $projectCheckFailed) { Write-Host '结果: 全部一致' ; exit 0 }
+    Write-Host "结果: $drift 处副本与源不一致" -ForegroundColor Yellow
     exit 1
 }
 

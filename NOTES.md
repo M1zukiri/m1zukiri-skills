@@ -2,24 +2,15 @@
 
 > 路线、进度、当前状态与待决事项。每完成一个可验证节点追加一次。
 
-## 当前状态（2026-11-16）
+## 当前状态（2026-11-29）
 
-- 已完成：`AGENTS.md` 改为纯仓库维护规则 + 声明块；`agents/AGENTS.md` 已改为指向
-  `m1zukiri-profiles-md/global/AGENTS.md` 的指针（提交 `18ca0db`）。
-- 新增 `skills/courseware-annotator/`（2026-10-22）：课件 PDF → 可批注工作台 → 按坐标问答，
-  5 个脚本 + 离线前端 + 参考文档；已在临时工作台跑通「建批注 → 裁剪图复核 → 写解答 → 自动刷新」。
-- 新增 `skills/meeting-transcript-correction/`（2026-11-02）：会议录音转写校正流程，含用户
-  指定的转写修改准则、证据分级、三份产出模板、裁图脚本与一致性自检脚本；已同步到
-  `~/.dsh/skills/` 与 `~/.omp/skills/`。
-- 新增 `skills/alas-ctrl/`（2026-11-16）：碧蓝航线 ALAS 的控制与监控层，`alasctl.py` 十一类子命令
-  + `alaswatch.py` 看门狗 + 四份 references；`selftest.py` 20 项全通过，真实启停已在
-  `emulator-5554` 上跑通。
-- 未开始：`alas-ctrl` 的 L2/L4 决策自动化（当前只提供配置能力与知识文档，不含自动编排）；
-  `alas-ctrl` 同步到 `~/.dsh/skills/`（已于 2026-11-29 完成，见当日记事）。
-- 未开始：旧同步集清单的归档处置（待用户授权）。
-- 新增 `skills/poteto/`（2026-11-27）：把 Lauren Tan（@poteto）公开的 pstack 工作流改写成本机可执行的
-  多 Agent 交付流水线——谓词化验收、一 PR 一 owner、只读 verifier 三态 verdict、连续 PASS 串行合并、decision log
-  审计；含 4 份 references 与 `scripts/audit_log.py`。已同步到 `~/.dsh/skills/`，并用独立 subagent 试跑 Phase 0-1。
+- 11 个自建 skill 在 `skills/`；两处安装副本（`~/.dsh/skills`、`~/.omp/skills`）各 11 个、230 个
+  文件，与仓库逐文件一致。
+- 全局规范正文在 `agents/AGENTS.md`（§0–§13，含 §13 Windows 平台约束），由 `agents/sync.ps1`
+  分发到各 Agent 环境。
+- `agents-profile` 机制已按四步重构（见 2026-11-29 记事）；12 个项目的内联区由
+  `agents/profiles/local/projects.txt` 管理，`agents/sync.ps1` 每次分发后自动刷新并复查。
+- 未开始：`alas-ctrl` 的 L2/L4 决策自动化（当前只提供配置能力与知识文档，不含自动编排）。
 
 ## 进度记录
 
@@ -38,6 +29,22 @@
   `conversation-import-to-dsh`、`agents-profile`、`rhizome`）；`~/.omp/skills/` 除这 6 个再补
   `colorful-palette`、`gbt7714-citation`、`visual-page-editor`。现两处各 11 个自建 skill、230 个
   文件，与仓库逐文件比对一致（既有副本仅行尾不同，CRLF 归一后哈希相同，未覆盖）。
+- `agents-profile` 机制按四步重构：
+  - 内容分层：`platforms/windows.md` 正文并入全局 `agents/AGENTS.md` §13，原文件改为无锚点 stub
+    （保住 `platforms: windows` 声明可解析）；仓库根 `AGENTS.md` 删除三个 windows 内联区。
+  - `add` 不再展开 `modes/`（与全局 §1/§2/§4 同题），只在声明块保留标记。
+  - 预算拆分：内联区 8 KB（`INLINE_BUDGET`）+ 文件总量 24 KB（`FILE_BUDGET`），`add` / `sync` /
+    `apply` 写入前都查，`check` 报超预算。
+  - 写入保留行尾（`write_preserving_eol`），避免 LF 项目被整体改写成 CRLF；Keysight 复测 diff 由
+    `+309/-273` 降为 `+36/-0`。
+  - `agents/sync.ps1` 分发后按 `local/projects.txt` 逐个 `sync` 再 `check --all`，`-Check` 只读。
+  - 建 `agents/profiles/local/projects.txt`，收录 12 个项目；排除 `兴趣\hust-tools`（分叉复制）与
+    tempokiri 的两个实验变体。
+  - 实测：12 个项目全部 `add` 并 `check --all` 通过；展开后文件 5286–23670 B、内联区 1055–4360 B，
+    原先 5 个超 24 KB 拒写的项目（Cpp0706、handmaid、Keysight、MaiD、Mozunitor）现全部可写。
+    重跑 `add` 12 个项目均报「无变化」，幂等成立。
+  - 旁证：handmaid 声明块的 `repo:` 行不在工作树中（已提交版本有），临时副本实验证明 `add`
+    不删除该行，属此前未提交的本地改动。
 
 ### 2026-11-27
 
@@ -143,6 +150,10 @@
 
 此条仅为提示，不触发任何自动动作。到期由人判断。
 
+**2026-11-29 结案**：条件没有按原样到期。实测 15 个项目有声明块，12 个真实项目全部可展开，机制在运转；
+但暴露两个设计缺陷——整文件 24 KB 预算拒写 5/15，`modes/` 与 `platforms/windows` 与全局基线同题重复。
+用户裁定按四步重构而不是退回单体，见 2026-11-29 的进度条目。
+
 ### 2026-11-20 agents/profile 机制落地
 
 - `agents/AGENTS.md` 从 879 B 指针恢复为 12983 B 全局规范正文；`agents/sync.ps1` 分发到
@@ -173,7 +184,8 @@
 - `m1zukiri-profiles-md` 侧：`profiles/` 删除（全文见其 git 历史），`global/AGENTS.md` 降级为指针，
   `tools/check.py` 移除依赖仓库内基线/知识库的三条校验，README 与 `docs/agent-install.md` 改写。
 
-待决：
+待决（2026-11-29 结）：
 
-- 19 个项目尚未跑 `agents-profile add`，它们的 `AGENTS.md` 里仍只有声明块，没有内联区。
-- `agents/profiles/local/` 尚未建立，`check --all` 依赖的 `local/projects.txt` 缺失。
+- `local/projects.txt` 已建立并收敛为 12 个真实项目（排除分叉复制与实验变体），全部已跑 `add`，
+  `check --all` 12/12 通过。
+- 原清单记的 19 个项目是声明块数量口径，与真实项目数不同；以 `local/projects.txt` 为准。
