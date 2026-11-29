@@ -25,7 +25,8 @@ INLINE_END_RE = re.compile(
 )
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$", re.M)
 
-INLINE_BUDGET = 24 * 1024  # 单个项目 AGENTS.md 内联后的字节上限
+INLINE_BUDGET = 8 * 1024   # 单份 AGENTS.md 内联区（含 BEGIN/END 标记）的字节上限
+FILE_BUDGET = 24 * 1024    # 单个项目 AGENTS.md 的总字节上限
 
 
 # ---------- 位置探测 ----------
@@ -288,6 +289,22 @@ def parse_inlines(text: str) -> list[Inline]:
     return result
 
 
+def inline_bytes(text: str) -> int:
+    """内联区总字节数（含 BEGIN/END 标记）。"""
+    return sum(il.end - il.start for il in parse_inlines(text))
+
+
+def write_preserving_eol(path: Path, text: str) -> None:
+    """按原文件的换行风格写入，避免整文件行尾翻新。
+
+    read_text 做通用换行解码，text 里只有 \\n；直接 write_text 会按 os.linesep 落地。
+    """
+    raw = path.read_bytes() if path.is_file() else b""
+    eol = "\r\n" if b"\r\n" in raw else "\n"
+    data = text.replace("\r\n", "\n").replace("\n", eol)
+    path.write_bytes(data.encode("utf-8"))
+
+
 # ---------- 渲染 ----------
 
 def render_inline(inline_source: str, section: Section) -> str:
@@ -307,7 +324,7 @@ class Issue:
     path: str = ""
 
 
-def check_project(path: Path, profiles: dict[str, Profile], budget: int = INLINE_BUDGET) -> list[Issue]:
+def check_project(path: Path, profiles: dict[str, Profile]) -> list[Issue]:
     issues: list[Issue] = []
     if not path.is_file():
         return [Issue("missing", f"项目文件不存在: {path}", str(path))]
@@ -349,8 +366,11 @@ def check_project(path: Path, profiles: dict[str, Profile], budget: int = INLINE
 
     # 4) 预算
     size = len(text.encode("utf-8"))
-    if size > budget:
-        issues.append(Issue("budget", f"文件 {size} B 超过预算 {budget} B", str(path)))
+    if size > FILE_BUDGET:
+        issues.append(Issue("budget", f"文件 {size} B 超过预算 {FILE_BUDGET} B", str(path)))
+    inl = inline_bytes(text)
+    if inl > INLINE_BUDGET:
+        issues.append(Issue("budget", f"内联区 {inl} B 超过预算 {INLINE_BUDGET} B", str(path)))
 
     return issues
 

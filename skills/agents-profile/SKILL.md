@@ -38,7 +38,8 @@ python -B scripts/profile_cli.py apply <proposal.json>
 - `add` 按声明块展开：决定「内联哪些」，会追加或更新全部声明中的段落。
 - `sync` 只刷新已存在的内联区：决定「内容是否最新」，不会把刻意排除的段落加回来。
 - 两者都幂等：同一输入重复执行，第二次 `git diff` 必须为空。
-- 单文件内联后上限 24 KB，超限报错且不写入，并列出贡献最大的段落。
+- `modes/` 只作声明标记，`add` 不展开（内容与全局基线 §1/§2/§4 同题）。
+- 内联区上限 8 KB（标记之间的字节）、文件总量上限 24 KB；超限报错且不写入。
 - `check --all` 读取 `${PROFILES_DIR}/local/projects.txt`（每行一个项目根路径，本机文件，已 gitignore）。
 
 ## 内联标记

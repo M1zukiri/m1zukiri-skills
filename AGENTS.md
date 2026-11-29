@@ -17,8 +17,8 @@ contexts: -
 
 ## 开工前必读
 
-本仓库有 `.ps1` 脚本（`agents/check-public.ps1`、`agents/sync.ps1`），已内联 `platforms/windows`
-的相关段落，见文末。改配置模板或脚本前，另需读 `agents/profiles/platforms/windows.md` 全文。
+本仓库有 `.ps1` 脚本（`agents/check-public.ps1`、`agents/sync.ps1`），Windows 平台约束（BOM、控制台编码、
+启动脚本 ASCII）见全局规范 `agents/AGENTS.md` §13。
 
 `modes` / `stacks` / `domains` / `contexts` 均为 `-`：没有代码、没有构建，三种活动模式都不成立。
 
@@ -29,7 +29,7 @@ contexts: -
 | `skills/` | 自建（原创）skills，目录名即 skill 名 | 唯一允许镜像进仓库的 skill 来源 |
 | `EXTERNAL_SKILLS.md` | 外部 skills 清单 | 只登记不镜像 |
 | `agents/AGENTS.md` | 全局行为规范正文（分发源） | 改行为规范改这里，再跑 `agents/sync.ps1` |
-| `agents/profiles/` | 跨项目知识库，不参与自动加载 | 只写踩过坑且有证据的内容 |
+| `agents/profiles/` | 跨项目知识库，不参与自动加载 | 只写踩过坑且有证据的内容；`local/projects.txt` 记本机项目清单，已 gitignore |
 | `agents/check-public.ps1` | 公开前敏感信息扫描 | 提交前执行，命中即失败 |
 | `agents/sync.ps1` | 分发全局规范到各 Agent 环境 | 分发后校验逐字节一致 |
 | `agents/config/config.yml` | OMP 代理配置模板 | 不含凭据 |
@@ -66,6 +66,8 @@ contexts: -
   分发到本机副本（`~/.dsh`、`~/.omp/agent`），逐字节一致。`m1zukiri-profiles-md` 的
   `global/AGENTS.md` 不是权威、内容已分叉，不要从它同步。
 - **自建 skills 与工具配置模板**：同步集在本仓库 `skills/` 与 `agents/config/`。
+- **项目内联区**：`agents/sync.ps1` 分发全局规范后，按 `agents/profiles/local/projects.txt`
+  逐个 `sync` 刷新项目内联区，再跑 `check --all`；任一步失败则退出码非零。
 - `agents/config/` 只允许模板与脱敏配置；`settings.template.json` 必须保留 `shellPath`
   占位符，真实 `settings.json` 永不入库。
 - 新增敏感文件类型时，**先补 `.gitignore` 再 `git add`**（`git add` 前检查 `.gitignore` 是
@@ -89,41 +91,3 @@ contexts: -
 | `NOTES.md` | 待决事项与同步集历史结论 |
 | `agents/AGENTS.md` | 全局行为规范正文；仓库内工作时以根 `AGENTS.md` 为准 |
 
-<!-- BEGIN inline: platforms/windows.md#powershell-bom sha=9fcd9d27 -->
-## PowerShell 脚本编码
-
-`powershell.exe`（Windows PowerShell 5.1）执行 `.ps1` 时按系统 ANSI 代码页解码源文件。系统代码页为 936 时，UTF-8 无 BOM 的中文会被拆成乱码字节，引号与括号配对错位，报出与真实问题无关的行号。
-
-| 文件类型 | 要求 | 原因 |
-| --- | --- | --- |
-| `.ps1` | **UTF-8 BOM** | 5.1 读无 BOM 脚本按 ANSI 解析，含中文时静默少做一件事 |
-| `.vbs` | **GBK / ANSI** | WSH 按 ANSI 读，存 UTF-8 会路径失效 |
-| `requirements.txt` | **UTF-8 BOM** | 旧 pip 按 locale 解码，中文注释会崩 |
-| 其他文本 | UTF-8 无 BOM | 默认 |
-
-- 写 `.ps1` 一律存为 UTF-8 with BOM：
-  `[System.IO.File]::WriteAllText($p, $s, (New-Object System.Text.UTF8Encoding($true)))`
-- 编辑器保存会抹掉 BOM。改完 `.ps1` 跑一次 BOM 检查（`--fix` 补上），并在验收脚本里断言它。
-- 解析失败且报错位置与代码内容对不上时，先怀疑源码编码，不要顺着错误行号去改逻辑。
-<!-- END inline: platforms/windows.md#powershell-bom -->
-
-<!-- BEGIN inline: platforms/windows.md#console-encoding sha=6ccbea00 -->
-## 控制台编码
-
-`[Console]::OutputEncoding` 只统一收/发字节编码，**不改变已启动进程对源文件的解码方式**。两者是独立的两层：
-
-- 收/发层：`[Console]::OutputEncoding`、`$OutputEncoding`、`chcp`
-- 源文件解码层：由 `powershell.exe` 启动时按 BOM / 系统代码页判定
-
-因此固定输出为 UTF-8 之后，5.1 读无 BOM 脚本仍会失败。不要在控制台编码上找源文件编码问题的解。
-
-中文 Windows 控制台是 GBK：输出里不要放 GBK 装不下的符号（`✗`、部分全角符号），`stdout` / `stderr` 用 `errors=replace`。这类地方「本机跑得好好的」不算证据。
-<!-- END inline: platforms/windows.md#console-encoding -->
-
-<!-- BEGIN inline: platforms/windows.md#script-ascii-only sha=f7dd4cd7 -->
-## 启动脚本只用 ASCII
-
-被 `.ps1` 启动器、计划任务、服务包装脚本加载的入口脚本，正文全部使用 ASCII，或确保带 BOM。这类脚本一旦因编码解析失败，失败发生在最外层，外部只能看到「服务起不来」，排查成本远高于普通脚本。
-
-注释里也不要写中文，除非确认该文件带 BOM。
-<!-- END inline: platforms/windows.md#script-ascii-only -->

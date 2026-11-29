@@ -125,4 +125,42 @@
 - 一次性命令直接内联执行，不落脚本文件；必须用 `-File` 时显式写解释器：`pwsh -File xxx.ps1`（DSH 的 pwsh 工具固定用 `-Command` 拼接，本身不识别 `-File`）。
 - 设置 `[Console]::OutputEncoding` 只统一收/发编码，救不回已被错误解码的源文件。
 - 验证方式：命令跑通不算数，必须确认输出里的中文与源文件一致。
-- 详细规则（BOM、控制台编码、启动脚本 ASCII）在 `agents/profiles/platforms/windows.md` 的三个锚点里，按 §0 内联到项目后生效。
+- 平台层的硬约束（BOM 的文件类型细分、退出码传播、路径与进程、目录与权限）见 §13。
+
+## 13. Windows 平台约束
+
+平台层的硬约束，每条都来自实际踩过的坑，与 §12 的通用终端规则互补。
+
+**来源**：Mozunitor 的 BOM / GBK / 会话 / 退出码条款，keysight-pam4 的控制台编码，
+scout-python 组的 Windows 项，cpp 组的编译环境。
+
+### 编码
+
+- 文件类型与 BOM：`.ps1` 存 UTF-8 BOM；`.vbs` 存 GBK / ANSI（WSH 按 ANSI 读，存 UTF-8 会路径失效）；`requirements.txt` 存 UTF-8 BOM（旧 pip 按 locale 的 GBK 解码，中文注释直接崩在 `UnicodeDecodeError`）。
+- 源文件解码层由 `powershell.exe` 启动时按 BOM / 代码页判定，与控制台收/发层独立：固定输出为 UTF-8 之后，5.1 读无 BOM 脚本仍然失败。
+- 编辑器保存会抹掉 BOM：改完 `.ps1` 跑一次 BOM 检查，并在验收脚本里断言它。
+- 报错位置与代码内容对不上时，先怀疑源码编码，不要顺着错误行号改逻辑。
+- 中文控制台是 GBK：输出里不放 GBK 装不下的符号，`stdout` / `stderr` 用 `errors=replace`。
+- 经 SSH 回来的 PowerShell 输出是 UTF-16LE：远端命令前加 `[Console]::OutputEncoding=[Text.Encoding]::UTF8;`，本机侧按实际编码解码，不要固定 utf-8。两处缺一都会让中文变 `U+FFFD`。
+- 不要用 `Get-Content` 直接判读 UTF-8 日志：控制台编码会把中文显示成乱码，误导排查。
+
+### 退出码与参数
+
+- `-Command "& script"` 会吞脚本退出码（`exit 3` 回来变 `1`）。写成 `[Console]::OutputEncoding=…; & $env:SCRIPT_PATH; exit $LASTEXITCODE`，或用 `-File`：同时满足输出强制 UTF-8、退出码正确传播、命令串是常量。
+- PowerShell 变量名不区分大小写：`[switch]` 参数不要与局部变量撞名，否则赋值不生效、变量保持 `$true`，脚本静默少做一件事。
+
+### 路径与进程
+
+- 项目路径含非 ASCII 字符会让 Android AGP 在配置阶段直接失败；`android.overridePathCheck=true` 只绕过配置阶段，aapt2 / NDK 层面的路径问题仍可能出现。
+- 无控制台进程（`pythonw`、WMI 拉起）没有可靠 stdout：必须重定向到日志文件，否则诊断信息消失。
+- WMI 起进程须传 `ProcessStartupInformation` 且 `ShowWindow = 0`，且它只压制第一个窗口；`pywebview` 这类 WinForms 窗口会显式 `SW_SHOW` 盖过 STARTUPINFO，压不掉。
+- Session 0 没有交互桌面：只跑后端、跳过窗口与托盘；远端要托盘只能经计划任务 `/sc onlogon /it`。
+- `CommandLine` 只对调用方自己会话里的进程可读；跨会话读不到是权限语义，不是采集坏了。
+- `ctypes` 调 Win32 必须显式声明 `argtypes` / `restype`，否则 HANDLE 被按 `c_int` 截断后静默返回 0。
+- 网络共享优先用 UNC 映射（`\\host\share`），不用管理共享（`host\D$`）：后者权限更严，部分工具链对 `$` 的解析方式不同。
+- 跨会话判断「常驻任务在不在跑」优先用计划任务状态（`Running` 即 up），拿不到 mem / cpu 是可接受的代价。
+
+### 启动脚本
+
+- 被 `.ps1` 启动器、计划任务、服务包装脚本加载的入口脚本，正文全部使用 ASCII，或确保带 BOM。这类脚本一旦因编码解析失败，失败发生在最外层，外部只能看到「服务起不来」。
+- 注释里也不要写中文，除非确认该文件带 BOM。
