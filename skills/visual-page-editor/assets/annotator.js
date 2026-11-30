@@ -28,6 +28,7 @@
   var HOTKEY = { alt: true, key: 'a' };
   var STORAGE_KEY = 'vpe::' + location.pathname;
   var ARCHIVE_KEY = 'vpe::archived::' + location.pathname;
+  var ARCHIVE_CORRUPT_RAW = null;
 
   // 副本生成器（make_annotator.py）注入的页面指纹：源页面 sha256 + 生成器指纹。
   // 副本是独立文件，浏览器无法回溯原始文件，故由生成副本的一侧提供。
@@ -106,11 +107,15 @@
     listAnchor: null,
     listDragged: false,
     drag: null,
+    placeMode: null,
+    skipClick: false,
     panelCollapsed: false,
     ghost: false,
     seq: 1,
     archived: [],
-    versionStatus: 'match'
+    versionStatus: 'match',
+    archiveBlocked: false,
+    blockedNotified: false
   };
 
   // ---------------------------------------------------------------- 工具
@@ -302,15 +307,19 @@
         return { layer: 'i18n', label: 'i18n key ' + keys.join('/'), pairs: acc0 };
       }
     }
-    // ② 文本字面量：元素文本是某个源码字面量的子串
+    // ② 文本字面量：精确匹配优先；只有没有任何精确命中时才退回子串，
+    //    且子串命中只算低置信，避免 "Alpha" 被 "Alpha card" 带成精确行。
     if (!cheap && d.text && d.text.length >= 4) {
-      var acc = [];
+      var exact = [], sub = [];
       for (k in lex) {
         if (k.slice(0, 4) !== 'str:') { continue; }
-        if (k.length - 4 <= d.text.length) { continue; }
-        if (k.indexOf(d.text, 4) >= 0) { acc = acc.concat(lex[k]); }
+        var lit = k.slice(4);
+        if (lit === d.text) { exact = exact.concat(lex[k]); }
+        else if (lit.indexOf(d.text) >= 0) { sub = sub.concat(lex[k]); }
       }
-      if (acc.length) { return { layer: 'text', label: '文本字面量', pairs: acc }; }
+      if (exact.length) {
+        return { layer: 'text', label: '文本精确', pairs: exact };
+      }
     }
     // ③ id
     if (d.idAttr && lex['id:' + d.idAttr]) {
@@ -325,6 +334,10 @@
       if (hit && (!best || hit.length < best.length)) { best = hit; }
     }
     if (best) { return { layer: 'class', label: 'class（最有区分度）', pairs: best }; }
+    // ⑤ 文本子串只作最后兜底：它能找到文件，但不足以单独证明精确行。
+    if (!cheap && sub && sub.length) {
+      return { layer: 'text', label: '文本子串', pairs: sub, weak: true };
+    }
     return null;
   }
 
@@ -344,13 +357,14 @@
   function regionVote(root) {
     if (!LEXICON || !root) { return null; }
     if (voteCache && voteCache.root === root) { return voteCache.value; }
-    var tally = {}, lines = {}, best = null, bestN = 0;
+    var tally = {}, lines = {}, bestN = 0, contributors = 0;
     var all = [root];
     var kids = root.getElementsByTagName('*');
     for (var i = 0; i < kids.length && i < 600; i++) { all.push(kids[i]); }
     for (var j = 0; j < all.length; j++) {
       var a = lexAnchors(describeLite(all[j]), true);
       if (!a) { continue; }
+      contributors++;
       var w = a.pairs.length === 1 ? 3 : 1;
       var seen = {};
       for (var p = 0; p < a.pairs.length; p++) {
@@ -362,10 +376,52 @@
         lines[lk] = (lines[lk] || 0) + w;
       }
     }
-    for (var f2 in tally) { if (tally[f2] > bestN) { bestN = tally[f2]; best = f2; } }
-    var val = { majority: best, tally: tally, lines: lines };
+    var ties = [];
+    for (var f2 in tally) {
+      if (tally[f2] > bestN) { bestN = tally[f2]; ties = [f2]; }
+      else if (tally[f2] === bestN && bestN > 0) { ties.push(f2); }
+    }
+    var val = {
+      majority: ties.length === 1 ? ties[0] : null,
+      tied: ties.length > 1 ? ties : null,
+      tally: tally, lines: lines, contributors: contributors
+    };
     voteCache = { root: root, value: val };
     return val;
+  }
+
+  function dedupMeta(list) {
+    var seen = {}, out = [];
+    for (var i = 0; i < list.length; i++) {
+      var m = list[i];
+      var k = m.file + ':' + m.line;
+      if (seen[k]) { continue; }
+      seen[k] = 1;
+      out.push(m);
+    }
+    return out.slice(0, 4);
+  }
+
+  function regionCandidateList(region) {
+    if (!region || !region.lines) { return []; }
+    var arr = [];
+    for (var lk in region.lines) {
+      var at = lk.lastIndexOf(':');
+      if (at < 0) { continue; }
+      var file = lk.slice(0, at), line = +lk.slice(at + 1);
+      arr.push({ file: file, line: line, weight: region.lines[lk],
+                 lineText: (LEXICON.lines && LEXICON.lines[lk]) || null });
+    }
+    arr.sort(function (a, b) { return b.weight - a.weight || (a.file < b.file ? -1 : 1); });
+    var seen = {}, out = [];
+    for (var i = 0; i < arr.length; i++) {
+      var k = arr[i].file + ':' + arr[i].line;
+      if (seen[k]) { continue; }
+      seen[k] = 1;
+      out.push(arr[i]);
+      if (out.length >= 4) { break; }
+    }
+    return out;
   }
 
   function lexResolve(node) {
@@ -373,11 +429,24 @@
     var self = lexAnchors(describeLite(node), false);
     var region = regionVote(regionRoot(node));
     var maj = region ? region.majority : null;
+    // 只有多个元素各自投票、且最高票唯一，区域归属才算独立证据；
+    // 单元素自投或平票都只能降级为候选，不能据此给精确行。
+    var regionConfident = !!(region && maj && !region.tied && region.contributors > 1);
+    var regionWhy = region
+      ? (region.tied ? '区域平票（' + region.tied.join(' / ') + '）'
+                     : (region.contributors <= 1 ? '仅自身投票' : '区域证据不足'))
+      : '无区域投票';
 
     // 自身唯一命中：仍要与区域归属对账，否则通用命名会给出错误坐标
     if (self && self.pairs.length === 1) {
       var m = lexMeta(self.pairs[0]);
-      if (maj && m.file !== maj) {
+      if (self.layer === 'class' && !regionConfident) {
+        return { coord: null, origin: 'lexicon', confidence: 'ambiguous',
+                 own: true, hop: 0,
+                 why: self.label + ' 唯一命中，但' + regionWhy + '，不采信为精确行',
+                 candidates: [m], region: maj };
+      }
+      if (regionConfident && m.file !== maj) {
         return { coord: null, origin: 'lexicon', confidence: 'conflict',
                  own: true, hop: 0,
                  why: self.label + ' 唯一命中 ' + m.coord + '，但所在区域多数归属于 '
@@ -385,35 +454,41 @@
                  candidates: [m], region: maj };
       }
       m.origin = 'lexicon';
-      m.confidence = self.layer === 'class' ? 'medium' : 'high';
-      m.why = self.label + ' 唯一命中';
+      m.confidence = self.weak ? 'low' : (self.layer === 'class' ? 'medium' : 'high');
+      m.why = self.label + (self.weak ? ' 唯一子串命中，置信不足' : ' 唯一命中');
       return m;
     }
 
-    // 多候选：看区域投票能否把它收敛到唯一一行
+    // 多候选：只有区域投票是独立且唯一的，才允许收敛到某一行
     if (self) {
-      var inMaj = maj ? self.pairs.filter(function (p) {
+      var inMaj = (regionConfident && maj) ? self.pairs.filter(function (p) {
         return LEXICON.files[p[0]] === maj;
       }) : [];
-      if (inMaj.length === 1) {
+      if (regionConfident && inMaj.length === 1) {
         var m2 = lexMeta(inMaj[0]);
         m2.origin = 'lexicon';
-        m2.confidence = self.layer === 'class' ? 'medium' : 'high';
+        m2.confidence = self.weak ? 'low' : (self.layer === 'class' ? 'medium' : 'high');
         m2.why = self.label + ' 有 ' + self.pairs.length + ' 个候选，区域投票收敛到 ' + maj;
         return m2;
       }
       return { coord: null, origin: 'lexicon', confidence: 'ambiguous',
                own: true, hop: 0,
-               why: self.label + ' 有 ' + self.pairs.length + ' 个候选，区域投票未能收敛'
-                    + (maj ? '（区域多数 ' + maj + '）' : ''),
-               candidates: self.pairs.map(lexMeta), region: maj };
+               why: self.label + ' 有 ' + self.pairs.length + ' 个候选，' + regionWhy
+                    + '，不采信为精确行',
+               candidates: dedupMeta(self.pairs.map(lexMeta)), region: maj };
     }
 
     // 自身没有锚点（thead/tr/td 这类纯结构节点）：归到区域，但不给具体行
-    if (maj) {
+    if (regionConfident) {
       return { coord: null, origin: 'lexicon', confidence: 'region',
                own: false, hop: 0,
                why: '自身无锚点，所在区域多数归属于 ' + maj, region: maj };
+    }
+    if (region && region.contributors) {
+      return { coord: null, origin: 'lexicon', confidence: 'ambiguous',
+               own: false, hop: 0,
+               why: '自身无锚点，' + regionWhy + '，不采信为精确行',
+               candidates: regionCandidateList(region), region: null };
     }
     return null;
   }
@@ -582,6 +657,7 @@
     '  background:#2b3242;color:#e8eaed;font:inherit;cursor:pointer;border-radius:7px}',
     '.btn:hover{background:#39415a}',
     '.btn.pri{background:#3b6ea5}.btn.pri:hover{background:#4a83c0}',
+    '.btn.on{background:#3b6ea5;color:#fff}',
     '.btn.sm{padding:4px 9px;font-size:12px}',
     '.fab{position:fixed;right:18px;bottom:18px;pointer-events:auto}',
     '.fab .btn{padding:10px 16px;border-radius:22px;box-shadow:0 6px 20px rgba(0,0,0,.4)}',
@@ -876,22 +952,30 @@
   var bExpand = el('button', 'btn', '全部展开');
   var bCount = el('span', 'badge', '0');
   var bList = el('button', 'btn', '批注列表');
+  var bPoint = el('button', 'btn', '定点');
+  var bRegion = el('button', 'btn', '区域');
   var bExport = el('button', 'btn', '导出 JSON');
   var bGhost = el('button', 'btn', '让路');
   var bArchive = el('button', 'btn', '旧版批注');
   var bExit = el('button', 'btn', '退出');
 
   bGhost.title = '把浮层变淡并放行鼠标：点击会落到页面元素上（快捷键 `）';
+  bPoint.title = '点一下按钮，再点页面任意位置（也可 Ctrl+单击）';
+  bRegion.title = '点一下按钮，再在页面上拖出矩形（也可 Shift+拖拽）';
 
   bar.appendChild(grip);
-  bar.appendChild(el('span', 'hint', 'v0.1.0-p11'));
+  bar.appendChild(el('span', 'hint', 'v0.1.0-p12'));
   bar.appendChild(el('div', 'sep'));
-  bar.appendChild(el('span', 'hint', '单击选元素并写意见 · Ctrl+单击定点 · Shift+拖拽框选'));
+  bar.appendChild(el('span', 'hint', '单击选元素并写意见 · 定点/区域按钮或 Ctrl/Shift'));
   bar.appendChild(el('div', 'sep'));
   bar.appendChild(bExpand);
   bar.appendChild(el('div', 'sep'));
   bar.appendChild(bList);
   bar.appendChild(bCount);
+  bar.appendChild(el('div', 'sep'));
+  bar.appendChild(bPoint);
+  bar.appendChild(bRegion);
+  bar.appendChild(el('div', 'sep'));
   bar.appendChild(bExport);
   bar.appendChild(el('div', 'sep'));
   bar.appendChild(bArchive);
@@ -1072,7 +1156,14 @@
       tier: classify(n) === 'primary' ? 'primary' : 'other',
       d: describe(n)
     };
-    selectOnly(item);
+    var key = selectedKey(item);
+    var rest = state.selected.slice(1).filter(function (x) {
+      return selectedKey(x) !== key;
+    });
+    state.selected = [item].concat(rest);
+    renderPanel_();
+    refreshCount();
+    if (state.renderList) { state.renderList(); }
     highlight(n, 'sel');
     toast('已换到 <' + n.tagName.toLowerCase() + '>');
     focusComment();
@@ -1164,7 +1255,7 @@
       createdAt: new Date().toISOString(),
       targets: items.map(function (s, i) {
         var rr = s.node ? visibleRect(s.node) : null;
-        return {
+        var t = {
           role: i === 0 ? 'anchor' : 'member',
           type: s.kind === 'element' ? 'element' : s.kind,
           kind: s.kind,
@@ -1178,6 +1269,8 @@
           section: s.node ? (sectionOf(s.node) || null) : null,
           rect: rr ? { w: Math.round(rr.width), h: Math.round(rr.height) } : null
         };
+        if (s.anchor) { t.anchor = s.anchor; }
+        return t;
       })
     };
     if (first.anchor) { ann.anchor = first.anchor; }
@@ -1504,8 +1597,20 @@
   }
 
   function loadArchived() {
-    var arr = readStore(ARCHIVE_KEY);
-    return Array.isArray(arr) ? arr : [];
+    var raw = null;
+    try { raw = localStorage.getItem(ARCHIVE_KEY); } catch (e) { return []; }
+    if (!raw) { ARCHIVE_CORRUPT_RAW = null; return []; }
+    var arr = null;
+    try { arr = JSON.parse(raw); } catch (e) { arr = null; }
+    if (!Array.isArray(arr)) {
+      ARCHIVE_CORRUPT_RAW = raw;
+      return [{
+        corrupt: true, raw: raw, archivedAt: null, storedPage: null,
+        currentPage: null, savedAt: null, annotations: []
+      }];
+    }
+    ARCHIVE_CORRUPT_RAW = null;
+    return arr;
   }
 
   // 同路径同版本才自动恢复；换版只核对 sha256（生成器重写但页面未变仍算同版）。
@@ -1538,6 +1643,7 @@
       if (a.savedAt === (entry.savedAt || null) &&
           (a.storedPage ? a.storedPage.sha256 : '') === sha) { dup = true; break; }
     }
+    var ok = true;
     if (!dup) {
       arr.unshift({
         archivedAt: new Date().toISOString(),
@@ -1546,12 +1652,20 @@
         savedAt: entry.savedAt || null,
         annotations: entry.annotations || []
       });
-      while (arr.length > 12) { arr.pop(); }
-      try { localStorage.setItem(ARCHIVE_KEY, JSON.stringify(arr)); } catch (e) { /* 静默 */ }
+      if (ARCHIVE_CORRUPT_RAW) {
+        ok = false;
+        toast('旧版批注归档存储损坏：原文保留，新记录仅当前可导出');
+      } else {
+        try { localStorage.setItem(ARCHIVE_KEY, JSON.stringify(arr)); }
+        catch (e) {
+          ok = false;
+          toast('旧版批注归档失败：浏览器存储空间不足，原记录保留');
+        }
+      }
     }
     state.archived = arr;
     refreshArchiveBtn();
-    return !dup;
+    return ok;
   }
 
   // JSON 坏掉/格式不符时也留原文，不能直接覆盖掉用户数据
@@ -1561,10 +1675,20 @@
       archivedAt: new Date().toISOString(), storedPage: null,
       currentPage: pageFingerprint(), savedAt: null, raw: raw
     });
-    while (arr.length > 12) { arr.pop(); }
-    try { localStorage.setItem(ARCHIVE_KEY, JSON.stringify(arr)); } catch (e) { /* 静默 */ }
+    var ok = true;
+    if (ARCHIVE_CORRUPT_RAW) {
+      ok = false;
+      toast('旧批注归档存储损坏：原文保留，新原文仅当前可导出');
+    } else {
+      try { localStorage.setItem(ARCHIVE_KEY, JSON.stringify(arr)); }
+      catch (e) {
+        ok = false;
+        toast('旧批注原文归档失败：浏览器存储空间不足，原记录保留');
+      }
+    }
     state.archived = arr;
     refreshArchiveBtn();
+    return ok;
   }
 
   function refreshSeq() {
@@ -1577,6 +1701,13 @@
   }
 
   function persist() {
+    if (state.archiveBlocked) {
+      if (!state.blockedNotified) {
+        state.blockedNotified = true;
+        toast('旧版批注尚未归档，原记录保留；本次修改仅保留在当前页面，请先导出旧版');
+      }
+      return;
+    }
     try {
       state.versionStatus = 'match';
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
@@ -1598,25 +1729,40 @@
     if (!raw) { return; }
     var d = null;
     try { d = JSON.parse(raw); } catch (e) {
-      archiveRaw(raw);
-      try { localStorage.removeItem(STORAGE_KEY); } catch (e2) { /* 静默 */ }
-      toast('旧批注存档损坏：已归档原文，未加载');
+      var rawOk = archiveRaw(raw);
+      if (rawOk) {
+        try { localStorage.removeItem(STORAGE_KEY); } catch (e2) { /* 静默 */ }
+        toast('旧批注存档损坏：已归档原文，未加载');
+      } else {
+        state.archiveBlocked = true;
+        toast('旧批注存档损坏且归档失败：原记录保留，请先导出旧版');
+      }
       return;
     }
     if (!d || !Array.isArray(d.annotations)) {
-      archiveRaw(raw);
-      try { localStorage.removeItem(STORAGE_KEY); } catch (e) { /* 静默 */ }
-      toast('旧批注存档格式不符：已归档原文，未加载');
+      var fmtOk = archiveRaw(raw);
+      if (fmtOk) {
+        try { localStorage.removeItem(STORAGE_KEY); } catch (e) { /* 静默 */ }
+        toast('旧批注存档格式不符：已归档原文，未加载');
+      } else {
+        state.archiveBlocked = true;
+        toast('旧批注存档格式不符且归档失败：原记录保留，请先导出旧版');
+      }
       return;
     }
     var v = sameVersion(d.page, pageFingerprint());
     state.versionStatus = v.status;
     if (v.status === 'mismatch') {
-      archiveRecord(d);
-      try { localStorage.removeItem(STORAGE_KEY); } catch (e) { /* 静默 */ }
+      var arcOk = archiveRecord(d);
+      if (arcOk) {
+        try { localStorage.removeItem(STORAGE_KEY); } catch (e) { /* 静默 */ }
+        toast('检测到 ' + d.annotations.length + ' 条旧版批注：已归档，不随本版导出');
+      } else {
+        state.archiveBlocked = true;
+        toast('检测到 ' + d.annotations.length + ' 条旧版批注：归档失败，原记录保留，请先导出旧版');
+      }
       state.annotations = [];
       refreshSeq();
-      toast('检测到 ' + d.annotations.length + ' 条旧版批注：已归档，不随本版导出');
       return;
     }
     state.annotations = d.annotations;
@@ -1750,7 +1896,8 @@
   function onKeyDown(e) {
     if (fromHost(e)) { return; }
     if (e.key === 'Escape') {
-      if (listBox) { closeList(); removePin(); removeRegion(); }
+      if (state.placeMode) { setPlaceMode(null); }
+      else if (listBox) { closeList(); removePin(); removeRegion(); }
       else if (state.drag) { state.drag = null; clearHighlight(); }
       else { exitMode(); }
       e.stopPropagation(); e.preventDefault();
@@ -1769,6 +1916,15 @@
 
   function onMouseDown(e) {
     if (fromHost(e)) { return; }
+    if (state.placeMode) {
+      if (state.pin) { removePin(); removeRegion(); closeList(); }
+      state.drag = {
+        x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY,
+        shift: state.placeMode === 'region', explicit: state.placeMode
+      };
+      e.stopPropagation(); e.preventDefault();
+      return;
+    }
     if (e.ctrlKey || e.shiftKey || e.button === 1) {
       if (state.pin) { removePin(); removeRegion(); closeList(); }
       state.drag = { x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY, shift: e.shiftKey };
@@ -1848,8 +2004,8 @@
     var w = Math.abs(d.x1 - d.x0), h = Math.abs(d.y1 - d.y0);
     var left = Math.min(d.x0, d.x1), top = Math.min(d.y0, d.y1);
 
-    // Ctrl+单击：直接定点，不展开列表
-    if (!d.shift && w < 6 && h < 6) {
+    // Ctrl+单击或「定点」按钮：直接定点，不展开列表
+    if (d.explicit === 'point' || (!d.shift && w < 6 && h < 6)) {
       var pa = pointAnchor(d.x0, d.y0);
       var node = pa.nodeRef;
       showPin(d.x0, d.y0);
@@ -1858,11 +2014,17 @@
         d: node ? describe(node) : pseudo('', '位置')
       });
       focusComment();
+      if (d.explicit) { finishPlace(); }
       toast('已加入定点批注');
       return;
     }
 
-    // Shift+拖拽：区域选择，列表含「区域本身」与框内元素
+    if (d.shift && w < 6 && h < 6) {
+      if (d.explicit === 'region') { toast('区域至少拖出 6px 再松手'); }
+      return;
+    }
+
+    // Shift+拖拽或「区域」按钮：区域选择，列表含「区域本身」与框内元素
     var docW = Math.max(1, document.documentElement.scrollWidth);
     var docH = Math.max(1, document.documentElement.scrollHeight);
     var regionAnchor = {
@@ -1894,11 +2056,13 @@
     buildList(items, left, top);
     selectOnly(items[0]);
     focusComment();
+    if (d.explicit) { finishPlace(); }
     toast('框选到 ' + (items.length - 1) + ' 个元素');
   }
 
   function onClick(e) {
     if (fromHost(e)) { return; }
+    if (state.skipClick) { state.skipClick = false; return; }
     // Ctrl/Shift 的显式位置与区域已在 mouseup 里处理，不能再被普通点选覆盖
     if (e.ctrlKey || e.metaKey || e.shiftKey) { return; }
     e.stopPropagation(); e.preventDefault();
@@ -1951,10 +2115,35 @@
 
   // ---------------------------------------------------------------- 模式
 
+  function syncPlaceButtons() {
+    bPoint.classList.toggle('on', state.placeMode === 'point');
+    bRegion.classList.toggle('on', state.placeMode === 'region');
+  }
+
+  function setPlaceMode(mode) {
+    if (!state.active) { return; }
+    state.placeMode = state.placeMode === mode ? null : mode;
+    syncPlaceButtons();
+    if (state.placeMode === 'point') { toast('定点：单击页面任意位置'); }
+    else if (state.placeMode === 'region') { toast('区域：在页面上拖拽框选'); }
+    else { toast('已取消定点/区域'); }
+  }
+
+  function finishPlace() {
+    if (!state.placeMode) { return; }
+    state.placeMode = null;
+    syncPlaceButtons();
+    state.skipClick = true;
+    setTimeout(function () { state.skipClick = false; }, 0);
+  }
+
   function enterMode() {
     if (state.active) { return; }
     var stat = enterSnapshot();
     state.active = true;
+    state.placeMode = null;
+    state.skipClick = false;
+    syncPlaceButtons();
     attach();
     if (fab.parentNode) { fab.remove(); }
     ui.appendChild(bar);
@@ -1973,6 +2162,9 @@
   function exitMode() {
     if (!state.active) { return; }
     state.active = false;
+    state.placeMode = null;
+    state.skipClick = false;
+    syncPlaceButtons();
     detach();
     closeList(); removePin(); removeRegion(); clearPanel(); closePanel(); closeArchivePanel();
     while (pinLayer.firstChild) { pinLayer.removeChild(pinLayer.firstChild); }
@@ -2013,6 +2205,8 @@
     toast('已展开 ' + n + ' 个折叠区（共 ' + ds.length + '）');
   });
   bList.addEventListener('click', openPanel_);
+  bPoint.addEventListener('click', function () { setPlaceMode('point'); });
+  bRegion.addEventListener('click', function () { setPlaceMode('region'); });
   bExport.addEventListener('click', exportJSON);
   bArchive.addEventListener('click', openArchivePanel);
 
@@ -2056,7 +2250,7 @@
     },
     diag: function () {
       var r = {
-        version: '0.1.0-p11',
+        version: '0.1.0-p12',
         active: state.active,
         ghost: state.ghost,
         scrollY: Math.round(window.scrollY),
@@ -2108,6 +2302,6 @@
       }, 420);
       return '测试已发出，420ms 后看控制台';
     },
-    version: '0.1.0-p11'
+    version: '0.1.0-p12'
   };
 })();
