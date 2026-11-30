@@ -177,12 +177,13 @@ class SourcesTest(unittest.TestCase):
             self.assertTrue(all(c["line"] == line for c in entry["candidates"]))
 
     def test_mixed_page_keeps_lexicon(self):
-        html = self.annotate(self.mixed, "mixed", [self.app_js])
+        html = self.annotate(self.mixed, "mixed", self.sources)
         lex = inline_json(html, "__VPE_LEXICON__")
         self.assertIsNotNone(lex)
-        self.assertEqual(lex["files"], ["app.js"])
+        self.assertEqual(set(lex["files"]),
+                         {"tpl_a/tpl.html", "tpl_b/tpl.html", "src/app.js"})
         self.assertIn("id:popup", lex["lex"])
-        self.assertEqual(lex["lex"]["id:popup"], [[0, 4]])
+        self.assertEqual(lex["lex"]["id:popup"], [[2, 4]])
 
     def test_table_cells_marked_data(self):
         idx = self.run_index()
@@ -203,7 +204,7 @@ class SourcesTest(unittest.TestCase):
         self.assertFalse(any(s.get("kind") in ("data", "header")
                              for e in divs for s in e["src"]))
 
-    def test_mixed_lexicon_uses_runtime_sources_only(self):
+    def test_mixed_lexicon_keeps_template_sources(self):
         page = self.root / "mixed-runtime.html"
         tpl = self.root / "mixed-runtime-tpl.html"
         js = self.root / "mixed-runtime.js"
@@ -215,8 +216,33 @@ class SourcesTest(unittest.TestCase):
         html = self.annotate(page, "mixed-runtime", [tpl, js])
         lex = inline_json(html, "__VPE_LEXICON__")
         self.assertIsNotNone(lex)
-        self.assertEqual(lex["files"], ["mixed-runtime.js"])
-        self.assertEqual(lex["lex"]["cls:status-line"], [[0, 1]])
+        self.assertEqual(set(lex["files"]),
+                         {"mixed-runtime-tpl.html", "mixed-runtime.js"})
+        self.assertEqual(len(lex["lex"]["cls:status-line"]), 2)
+
+    def test_mixed_lexicon_does_not_create_false_unique(self):
+        page = self.root / "mixed-all.html"
+        tpl = self.root / "mixed-tpl.html"
+        gen = self.root / "mixed-gen.py"
+        js = self.root / "mixed-app.js"
+        write_text(page, '<meta charset="utf-8">'
+                        '<div data-src="mixed-app.js:1"></div>'
+                        '<div id="runtime-root"></div>')
+        write_text(tpl, "<script>window.__MSG_TPL__="
+                        "'导出完成（共 3 条），来自模板内联脚本';</script>")
+        write_text(gen, "msg2 = '结算完成（共 5 条），来自生成器'\n")
+        write_text(js, "console.log('导出完成（共 3 条），请检查');\n"
+                       "console.log('结算完成（共 5 条），请复核');\n")
+        html = self.annotate(page, "mixed-all", [tpl, gen, js])
+        lex = inline_json(html, "__VPE_LEXICON__")
+        self.assertIsNotNone(lex)
+        self.assertEqual(set(lex["files"]),
+                         {"mixed-tpl.html", "mixed-gen.py", "mixed-app.js"})
+        anchors = lex["lex"]
+        self.assertIn("str:导出完成（共 3 条），来自模板内联脚本", anchors)
+        self.assertIn("str:导出完成（共 3 条），请检查", anchors)
+        self.assertIn("str:结算完成（共 5 条），来自生成器", anchors)
+        self.assertIn("str:结算完成（共 5 条），请复核", anchors)
 
     def test_class_strategy_requires_class_attr(self):
         page = self.root / "class-attr.html"
@@ -265,6 +291,25 @@ class SourcesTest(unittest.TestCase):
         self.assertEqual(entry["confidence"], "ambiguous", entry)
         self.assertEqual({(c["file"], c["line"]) for c in entry["candidates"]},
                          {("dup-id-src.html", 1), ("dup-id-src.html", 2)})
+
+    def test_duplicate_id_counts_unlocated_nodes(self):
+        page = self.root / "dup-id-partial.html"
+        src = self.root / "dup-id-partial-src.html"
+        write_text(page, '<meta charset="utf-8">'
+                        '<div id="slot">无来源槽位</div>\n'
+                        '<div id="slot">有来源槽位</div>')
+        write_text(src, '<p>有来源槽位</p>')
+        idx = self.index_for(page, [src], "dup-id-partial")
+        slots = [e for e in idx["elements"] if e.get("id") == "slot"]
+        self.assertEqual([len(e["src"]) for e in slots], [0, 1])
+        entry = inline_json(self.annotate(page, "dup-id-partial", [src]),
+                            "__VPE_INDEX__")["#slot"]
+        self.assertIsNone(entry["coord"], entry)
+        self.assertEqual(entry["confidence"], "ambiguous", entry)
+        self.assertEqual([(c["file"], c["line"]) for c in entry["candidates"]],
+                         [("dup-id-partial-src.html", 1)])
+        self.assertIn("2 个元素", entry["why"])
+        self.assertIn("1 个没有定位条目", entry["why"])
 
     def test_default_sources_skips_generated_copies(self):
         scan = self.root / "scan"
