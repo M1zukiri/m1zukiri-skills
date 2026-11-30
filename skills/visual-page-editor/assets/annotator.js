@@ -115,7 +115,12 @@
     archived: [],
     versionStatus: 'match',
     archiveBlocked: false,
-    blockedNotified: false
+    blockedNotified: false,
+    storageState: 'saved',
+    saveError: null,
+    saveNotified: false,
+    lastExportAt: null,
+    lastArchiveExportAt: null
   };
 
   // ---------------------------------------------------------------- 工具
@@ -239,8 +244,16 @@
   // 否决与上下文矛盾的孤立命中。后者不是锦上添花：通用 class（modal-overlay
   // 在 9 个文件里都有）单看自身会产生看似合理实则错误的坐标，比没有更危险。
 
-  var LEXICON = (typeof window.__VPE_LEXICON__ === 'object' && window.__VPE_LEXICON__)
-    ? window.__VPE_LEXICON__ : null;
+  // 生成器会把完整表放 FULL；旧运行时只看 __VPE_LEXICON__（无 marker 时是安全子集）。
+  // 新运行时优先 FULL，旧页后来换新脚本也能拿回完整候选。
+  window.__VPE_CAPABILITIES__ = window.__VPE_CAPABILITIES__ || {};
+  window.__VPE_CAPABILITIES__.multiCandidateAmbiguous = true;
+  window.__VPE_CAPABILITIES__.fullLexicon = true;
+
+  var LEXICON = (typeof window.__VPE_LEXICON_FULL__ === 'object' && window.__VPE_LEXICON_FULL__)
+    ? window.__VPE_LEXICON_FULL__
+    : ((typeof window.__VPE_LEXICON__ === 'object' && window.__VPE_LEXICON__)
+      ? window.__VPE_LEXICON__ : null);
 
   // 页面若暴露文案字典，就能把可见文本反查成 i18n key，而 key 在源码里几乎
   // 唯一 —— 这是最强的一层锚点。探不到就安静跳过，不报错、不降级失败。
@@ -717,7 +730,9 @@
     '  border:1px solid #3a4152;border-radius:8px;padding:8px 15px;z-index:20;text-align:center}',
     '.grip{cursor:move;color:#6b7484;padding:0 3px;user-select:none;-webkit-user-select:none}',
     '.ghost-back{position:fixed;right:18px;bottom:18px;z-index:30;pointer-events:auto;',
-    '  box-shadow:0 6px 20px rgba(0,0,0,.4)}'
+    '  box-shadow:0 6px 20px rgba(0,0,0,.4)}',
+    '.btn.store.mem{background:#5b2b2b;border-color:#a34b4b;color:#ffc0b4}',
+    '.btn.store.blocked{background:#5b4726;border-color:#a3854b;color:#ffdca8}'
   ].join('\n');
   shadow.appendChild(style);
   document.documentElement.appendChild(host);
@@ -910,7 +925,7 @@
   ghostBtn.title = '恢复浮层（快捷键 `）';
 
   function ghostTargets() {
-    return [bar, panelEl, panel, listBox].filter(Boolean);
+    return [bar, panelEl, panel, archPanel, storePanel, listBox].filter(Boolean);
   }
 
   function ghostApply(n) {
@@ -948,16 +963,19 @@
   var bExport = el('button', 'btn', '导出 JSON');
   var bGhost = el('button', 'btn', '让路');
   var bArchive = el('button', 'btn', '旧版批注');
+  var bStore = el('button', 'btn store', '已保存');
   var bExit = el('button', 'btn', '退出');
 
   bGhost.title = '把浮层变淡并放行鼠标：点击会落到页面元素上（快捷键 `）';
   bPoint.title = '点一下按钮，再点页面任意位置（也可 Ctrl+单击）';
   bRegion.title = '点一下按钮，再在页面上拖出矩形（也可 Shift+拖拽）';
+  bStore.title = '批注保存在本浏览器 localStorage';
+  bStore.addEventListener('click', function () { openStorePanel(); });
 
   bar.appendChild(grip);
   bar.appendChild(el('span', 'hint', 'v0.1.0-p12'));
   bar.appendChild(el('div', 'sep'));
-  bar.appendChild(el('span', 'hint', '单击选元素并写意见 · 定点/区域按钮或 Ctrl/Shift'));
+  bar.appendChild(el('span', 'hint', '单击选元素写意见 · 定点/区域或 Ctrl/Shift'));
   bar.appendChild(el('div', 'sep'));
   bar.appendChild(bExpand);
   bar.appendChild(el('div', 'sep'));
@@ -970,6 +988,7 @@
   bar.appendChild(bExport);
   bar.appendChild(el('div', 'sep'));
   bar.appendChild(bArchive);
+  bar.appendChild(bStore);
   bar.appendChild(bGhost);
   bar.appendChild(bExit);
 
@@ -1260,25 +1279,29 @@
           section: s.node ? (sectionOf(s.node) || null) : null,
           rect: rr ? { w: Math.round(rr.width), h: Math.round(rr.height) } : null
         };
-        if (s.anchor) { t.anchor = s.anchor; }
+        if (s.anchor) { t.anchor = anchorValue(s.anchor); }
         return t;
       })
     };
-    if (first.anchor) { ann.anchor = first.anchor; }
+    if (first.anchor) { ann.anchor = anchorValue(first.anchor); }
 
     state.annotations.push(ann);
     ann._node = first.node || null;
     ann._rect = anchorRect(ann);
 
     state.selected = [];
-    persist();
+    var saved = persist(true);
     renderPanel_();
     refreshCount();
     renderPanel();
     if (state.renderList) { state.renderList(); }
     repin();
 
-    toast('已保存 ' + ann.id + '（共 ' + state.annotations.length + ' 条）');
+    if (saved) {
+      toast('已保存 ' + ann.id + '（共 ' + state.annotations.length + ' 条）');
+    } else {
+      toast('已加入 ' + ann.id + ' · 仅内存，刷新会丢；请导出当前批注');
+    }
   }
 
   function refreshCount() {
@@ -1428,6 +1451,7 @@
   function openPanel_() {
     if (panel) { closePanel(); return; }
     closeArchivePanel();
+    closeStorePanel();
     panel = el('div', 'ui panel');
     panel.style.left = 'auto';
     panel.style.right = '18px';
@@ -1462,6 +1486,7 @@
   function openArchivePanel() {
     if (archPanel) { archPanel.remove(); archPanel = null; return; }
     closePanel();
+    closeStorePanel();
     archPanel = el('div', 'ui panel');
     archPanel.style.left = 'auto';
     archPanel.style.right = '18px';
@@ -1530,6 +1555,170 @@
     if (archPanel) { archPanel.remove(); archPanel = null; }
   }
 
+  // 存储恢复入口：写失败时不再假装成功，必须能导出、重试归档，再经确认清理归档批次。
+  var storePanel = null;
+
+  function closeStorePanel() {
+    if (storePanel) { storePanel.remove(); storePanel = null; }
+  }
+
+  function openStorePanel() {
+    if (storePanel) { closeStorePanel(); return; }
+    closePanel();
+    closeArchivePanel();
+    storePanel = el('div', 'ui panel');
+    storePanel.style.left = 'auto';
+    storePanel.style.right = '18px';
+    storePanel.style.width = '390px';
+    storePanel.style.maxHeight = '76vh';
+
+    var ph = el('div', 'ph');
+    ph.title = '按住拖动可移动';
+    ph.appendChild(el('span', null, '存储与恢复'));
+    var sp = el('span', 'sp');
+    ph.appendChild(sp);
+    var x = el('span', 'x', '✕');
+    x.addEventListener('click', closeStorePanel);
+    ph.appendChild(x);
+    storePanel.appendChild(ph);
+
+    var bd = el('div', 'sel');
+    bd.style.maxHeight = 'none';
+    bd.style.flex = '1';
+    bd.style.padding = '10px 12px';
+    storePanel.appendChild(bd);
+    shadow.appendChild(storePanel);
+    makeDraggable(storePanel, ph);
+    ghostApply(storePanel);
+    renderStorePanel();
+  }
+
+  function storeButton(text, fn, cls) {
+    var b = el('button', 'btn sm' + (cls ? ' ' + cls : ''), text);
+    b.addEventListener('click', function (e) { e.stopPropagation(); fn(); });
+    return b;
+  }
+
+  function renderStorePanel() {
+    if (!storePanel) { return; }
+    var bd = storePanel.querySelector('.sel');
+    while (bd.firstChild) { bd.removeChild(bd.firstChild); }
+
+    var msg = state.storageState === 'saved'
+      ? '当前批注已写入本浏览器。'
+      : (state.storageState === 'blocked'
+        ? '旧版批注尚未归档，当前记录未写入。浏览器里的原记录保留，不要关闭或清空站点数据。'
+        : '当前批注只在内存，刷新或关闭页面就会丢。请先导出当前批注。');
+    var line = el('div', 'hint', msg);
+    line.style.whiteSpace = 'pre-wrap';
+    line.style.marginBottom = '8px';
+    bd.appendChild(line);
+
+    if (state.saveError && state.storageState !== 'saved') {
+      bd.appendChild(el('div', 'hint', '存储错误：' + state.saveError));
+    }
+    if (state.lastExportAt) {
+      bd.appendChild(el('div', 'hint', '最近导出：' + state.lastExportAt.replace('T', ' ').slice(0, 19)));
+    }
+
+    var row = el('div');
+    row.style.display = 'flex';
+    row.style.flexWrap = 'wrap';
+    row.style.gap = '6px';
+    row.style.margin = '8px 0';
+    row.appendChild(storeButton('导出当前批注', exportJSON));
+    if (state.archived.length) {
+      row.appendChild(storeButton('导出旧版归档', exportArchivedJSON));
+    }
+    if (state.storageState !== 'saved') {
+      row.appendChild(storeButton('重试保存', retrySave, 'pri'));
+    }
+    bd.appendChild(row);
+
+    var clean = storeButton('清理已归档批次', cleanArchiveBatch);
+    clean.style.marginTop = '4px';
+    bd.appendChild(clean);
+    bd.appendChild(el('div', 'hint',
+      '清理只删除已归档的旧版记录，不会改动当前页未归档的批注。'));
+
+    if (state.archived.length) {
+      var list = el('div');
+      list.style.marginTop = '10px';
+      list.style.borderTop = '1px solid #3a4152';
+      state.archived.forEach(function (r) {
+        var row2 = el('div', 'hint');
+        var sha = r.storedPage && r.storedPage.sha256 ? r.storedPage.sha256.slice(0, 8) : '无指纹';
+        var when = r.archivedAt ? r.archivedAt.replace('T', ' ').slice(0, 19) : '?';
+        var n = r.annotations ? r.annotations.length : 0;
+        row2.textContent = when + ' · ' + sha + ' · ' + n + ' 条' +
+          (r.corrupt ? ' · 损坏原文 ' + String(r.raw || '').length + ' 字符' : '');
+        list.appendChild(row2);
+      });
+      bd.appendChild(list);
+    }
+  }
+
+  function retrySave() {
+    if (state.archiveBlocked) {
+      var raw = null;
+      try { raw = localStorage.getItem(STORAGE_KEY); } catch (e) { raw = null; }
+      var d = null;
+      if (raw) { try { d = JSON.parse(raw); } catch (e2) { d = null; } }
+      var ok = false;
+      if (d && Array.isArray(d.annotations)) {
+        ok = archiveRecord(d);
+      } else if (raw) {
+        ok = archiveRaw(raw);
+      } else {
+        ok = true;
+      }
+      if (!ok) {
+        toast('仍未归档成功；原记录保留，请先导出旧版');
+        renderStorePanel();
+        return false;
+      }
+      try { localStorage.removeItem(STORAGE_KEY); } catch (e3) { /* 静默 */ }
+      state.archiveBlocked = false;
+      state.blockedNotified = false;
+    }
+    var saved = persist();
+    toast(saved ? '已恢复保存' : '仍无法写入；请先导出当前批注');
+    renderStorePanel();
+    return saved;
+  }
+
+  function cleanArchiveBatch() {
+    if (!state.archived.length) { toast('没有已归档的批次'); return; }
+    if (!state.lastArchiveExportAt) {
+      toast('请先导出旧版归档，再清理');
+      return;
+    }
+    if (ARCHIVE_CORRUPT_RAW ||
+      state.archived.some(function (r) { return r.corrupt || r.raw; })) {
+      toast('归档中含未解析的损坏原文，不能清理；请先导出旧版');
+      return;
+    }
+    var raw = null;
+    try { raw = localStorage.getItem(ARCHIVE_KEY); } catch (e) { raw = null; }
+    if (!raw) { toast('没有可清理的归档键'); return; }
+    var n = state.archived.length;
+    if (!window.confirm('确认删除已归档的 ' + n + ' 条旧版记录？当前页未归档批注不受影响。')) {
+      return;
+    }
+    try {
+      localStorage.removeItem(ARCHIVE_KEY);
+    } catch (e2) {
+      toast('清理失败，归档原样保留');
+      return;
+    }
+    state.archived = [];
+    ARCHIVE_CORRUPT_RAW = null;
+    refreshArchiveBtn();
+    syncStore();
+    toast('已清理归档批次；请重试保存当前批注');
+    renderStorePanel();
+  }
+
   function renderPanel() {
     if (!panel) { return; }
     var bd = panel.querySelector('.sel');
@@ -1571,11 +1760,28 @@
 
   // ---------------------------------------------------------------- 持久化
 
+  function anchorValue(a) {
+    if (!a || typeof a !== 'object') { return a; }
+    var out = {};
+    Object.keys(a).forEach(function (k) {
+      if (k !== 'nodeRef') { out[k] = a[k]; }
+    });
+    return out;
+  }
+
   function plain() {
     return state.annotations.map(function (a) {
       return {
         id: a.id, kind: a.kind, intent: a.intent, comment: a.comment,
-        createdAt: a.createdAt, targets: a.targets, anchor: a.anchor
+        createdAt: a.createdAt,
+        targets: (a.targets || []).map(function (t) {
+          if (!t.anchor) { return t; }
+          var c = {};
+          Object.keys(t).forEach(function (k) { c[k] = t[k]; });
+          c.anchor = anchorValue(t.anchor);
+          return c;
+        }),
+        anchor: anchorValue(a.anchor)
       };
     });
   }
@@ -1691,13 +1897,36 @@
     state.seq = max + 1;
   }
 
-  function persist() {
+  function syncStore() {
+    if (!bStore) { return; }
+    var s = state.storageState;
+    bStore.textContent = s === 'saved' ? '已保存' : (s === 'blocked' ? '归档阻断' : '仅内存');
+    bStore.className = 'btn store' + (s === 'saved' ? '' : ' ' + s);
+    bStore.title = s === 'saved'
+      ? '批注已写入本浏览器 localStorage'
+      : (s === 'blocked'
+        ? '旧版批注尚未归档，当前记录未写入；点此先导出并重试'
+        : '当前批注只在内存，刷新或关闭页会丢；点此导出当前批注');
+  }
+
+  function markStorage(kind, err, quiet) {
+    var changed = state.storageState !== kind;
+    state.storageState = kind;
+    state.saveError = err ? String(err) : null;
+    syncStore();
+    if (kind === 'saved') { state.saveNotified = false; return; }
+    if (!quiet && (changed || !state.saveNotified)) {
+      state.saveNotified = true;
+      toast(kind === 'blocked'
+        ? '旧版批注尚未归档，原记录保留；本次修改仅保留在当前页面，请先导出旧版'
+        : '仅内存保存：刷新会丢，请导出当前批注');
+    }
+  }
+
+  function persist(quiet) {
     if (state.archiveBlocked) {
-      if (!state.blockedNotified) {
-        state.blockedNotified = true;
-        toast('旧版批注尚未归档，原记录保留；本次修改仅保留在当前页面，请先导出旧版');
-      }
-      return;
+      markStorage('blocked', 'archive-blocked', quiet);
+      return false;
     }
     try {
       state.versionStatus = 'match';
@@ -1709,7 +1938,12 @@
         savedAt: new Date().toISOString(),
         annotations: plain()
       }));
-    } catch (e) { /* 静默 */ }
+      markStorage('saved', null, quiet);
+      return true;
+    } catch (e) {
+      markStorage('memory', e && e.name ? e.name : e, quiet);
+      return false;
+    }
   }
 
   function restore() {
@@ -1726,6 +1960,7 @@
         toast('旧批注存档损坏：已归档原文，未加载');
       } else {
         state.archiveBlocked = true;
+        markStorage('blocked', 'archive-failed', true);
         toast('旧批注存档损坏且归档失败：原记录保留，请先导出旧版');
       }
       return;
@@ -1737,6 +1972,7 @@
         toast('旧批注存档格式不符：已归档原文，未加载');
       } else {
         state.archiveBlocked = true;
+        markStorage('blocked', 'archive-failed', true);
         toast('旧批注存档格式不符且归档失败：原记录保留，请先导出旧版');
       }
       return;
@@ -1750,6 +1986,7 @@
         toast('检测到 ' + d.annotations.length + ' 条旧版批注：已归档，不随本版导出');
       } else {
         state.archiveBlocked = true;
+        markStorage('blocked', 'archive-failed', true);
         toast('检测到 ' + d.annotations.length + ' 条旧版批注：归档失败，原记录保留，请先导出旧版');
       }
       state.annotations = [];
@@ -1805,12 +2042,19 @@
   function exportText() { return JSON.stringify(exportPayload(), null, 2); }
 
   function exportJSON() {
-    download(exportPayload(), 'annotations.json');
+    if (download(exportPayload(), 'annotations.json')) {
+      state.lastExportAt = new Date().toISOString();
+      syncStore();
+    }
     toast('已导出 ' + state.annotations.length + ' 条批注');
   }
 
   function exportArchivedJSON() {
-    download(archivePayload(), 'annotations-archive.json');
+    if (download(archivePayload(), 'annotations-archive.json')) {
+      state.lastExportAt = new Date().toISOString();
+      state.lastArchiveExportAt = state.lastExportAt;
+      syncStore();
+    }
     toast('已导出 ' + state.archived.length + ' 条旧版记录');
   }
 
@@ -2157,7 +2401,7 @@
     state.skipClick = false;
     syncPlaceButtons();
     detach();
-    closeList(); removePin(); removeRegion(); clearPanel(); closePanel(); closeArchivePanel();
+    closeList(); removePin(); removeRegion(); clearPanel(); closePanel(); closeArchivePanel(); closeStorePanel();
     while (pinLayer.firstChild) { pinLayer.removeChild(pinLayer.firstChild); }
     clearHighlight();
     exitSnapshot();
@@ -2202,6 +2446,7 @@
   bArchive.addEventListener('click', openArchivePanel);
 
   restore();
+  syncStore();
   refreshCount();
   repin();
 

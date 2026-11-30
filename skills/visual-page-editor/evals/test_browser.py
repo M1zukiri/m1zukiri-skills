@@ -191,7 +191,7 @@ window.__VPE_LEXICON__ = {
   }
 };
 </script></head><body>
-<div id="mwrap"><div id="vote-a">A</div><div id="vote-b">B</div><div id="dup3">DupItem</div></div>
+<div id="mwrap"><div id="vote-a">A</div><div id="vote-b">B</div><div class="dup-text">DupItem</div></div>
 <div style="height:800px"></div>
 <script src="/annotator.js"></script>
 </body></html>"""
@@ -275,6 +275,9 @@ def state(page) -> dict:
               };
             }),
             versionStatus: s.versionStatus,
+            storageState: s.storageState,
+            saveError: s.saveError || null,
+            lastArchiveExportAt: s.lastArchiveExportAt || null,
             placeMode: s.placeMode || null,
             list: !!(host && host.shadowRoot && host.shadowRoot.querySelector('.list')),
             archivePanel: !!(host && host.shadowRoot && host.shadowRoot.querySelector('.panel'))
@@ -399,6 +402,49 @@ def click_toolbar_button(page, text: str) -> bool:
         }""",
         text,
     )
+
+
+def store_status(page) -> str:
+    return page.evaluate(
+        """() => {
+          const sr = document.getElementById('__vpe_host').shadowRoot;
+          const b = sr.querySelector('.bar button.store');
+          return b ? b.textContent.trim() : '';
+        }"""
+    )
+
+
+def open_store(page) -> None:
+    page.evaluate(
+        """() => {
+          const sr = document.getElementById('__vpe_host').shadowRoot;
+          const b = sr.querySelector('.bar button.store');
+          if (b) { b.click(); }
+        }"""
+    )
+    page.wait_for_timeout(80)
+
+
+def click_store_action(page, text: str) -> bool:
+    return page.evaluate(
+        """(text) => {
+          const sr = document.getElementById('__vpe_host').shadowRoot;
+          const b = Array.from(sr.querySelectorAll('.panel button')).find(function (x) {
+            return x.textContent.trim() === text && getComputedStyle(x).display !== 'none';
+          });
+          if (!b) { return false; }
+          b.click();
+          return true;
+        }""",
+        text,
+    )
+
+
+def download_json(page, action) -> dict:
+    with page.expect_download() as dl:
+        action()
+    path = dl.value.path()
+    return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
 def export_data(page) -> dict:
@@ -636,7 +682,7 @@ def test_class_tie_degrades(page, base: str) -> None:
 def test_multi_candidate_region_cannot_pick(page, base: str) -> None:
     reset(page, base + "/multi/multi.html")
     enter(page)
-    box = page.locator("#dup3").bounding_box()
+    box = page.locator(".dup-text").bounding_box()
     page.mouse.click(box["x"] + 10, box["y"] + box["height"] - 2)
     page.wait_for_timeout(160)
     src = state(page)["selected"][0]["src"]
@@ -791,6 +837,7 @@ def test_quota_failure_keeps_original(page, base: str) -> None:
     page.add_init_script(
         """(() => {
           const desc = Object.getOwnPropertyDescriptor(Storage.prototype, 'setItem');
+          window.__origSetItem = desc.value;
           Storage.prototype.setItem = function (key, value) {
             if (String(key).indexOf('vpe::archived::') === 0) {
               throw new DOMException('quota', 'QuotaExceededError');
@@ -806,6 +853,9 @@ def test_quota_failure_keeps_original(page, base: str) -> None:
     assert s["annotations"] == [], s["annotations"]
     assert len(s["archived"]) == 1, s["archived"]
     assert s["archived"][0]["comments"] == ["quota-old-note"], s["archived"]
+    assert s["storageState"] == "blocked", s
+    enter(page)
+    assert store_status(page) == "归档阻断", store_status(page)
 
     stored = page.evaluate(
         "() => { const raw = localStorage.getItem('vpe::/ver/page.html');"
@@ -832,6 +882,9 @@ def test_quota_failure_keeps_original(page, base: str) -> None:
     )
     assert stored["annotations"][0]["comment"] == "quota-old-note", stored
     assert all(a["comment"] != "blocked-new-note" for a in stored["annotations"])
+    s = state(page)
+    assert s["storageState"] == "blocked", s
+    assert store_status(page) == "归档阻断", store_status(page)
 
     page.reload()
     page.wait_for_timeout(220)
@@ -841,7 +894,126 @@ def test_quota_failure_keeps_original(page, base: str) -> None:
     assert page.evaluate(
         "() => !!localStorage.getItem('vpe::/ver/page.html')"
     )
-    print("PASS 归档配额失败：原记录不删不覆盖、可导出、刷新仍在")
+
+    page.evaluate(
+        """() => {
+          if (window.__origSetItem) { Storage.prototype.setItem = window.__origSetItem; }
+        }"""
+    )
+    enter(page)
+    open_store(page)
+    assert click_store_action(page, "重试保存"), "归档阻断时应有重试保存"
+    page.wait_for_timeout(150)
+    s = state(page)
+    assert s["storageState"] == "saved", s
+    assert len(s["archived"]) == 1, s
+    assert page.evaluate(
+        "() => JSON.parse(localStorage.getItem('vpe::/ver/page.html')).annotations.length"
+    ) == 0, "重试归档成功后应写入不含旧批注的当前页"
+    print("PASS 归档配额失败：原记录不删不覆盖、可导出、刷新仍在、重试可归档")
+
+
+def test_current_key_quota_and_cleanup(page, base: str) -> None:
+    """当前键写失败时只报仅内存；清理归档批次需先导出，取消不丢记录。"""
+    reset(page, base + "/main/page.html")
+    enter(page)
+    click_center(page, "#alpha")
+    page.evaluate("__VPE__.commit('seed-note', 'change-text');")
+    page.wait_for_timeout(100)
+    seed_raw = page.evaluate("() => localStorage.getItem('vpe::/main/page.html')")
+    assert seed_raw, "首次提交应写入当前页"
+
+    page_meta = export_data(page)["page"]
+    page.evaluate(
+        """(pageMeta) => {
+          const key = 'vpe::archived::/main/page.html';
+          localStorage.setItem(key, JSON.stringify([{
+            archivedAt: '2026-01-01T00:00:00Z',
+            storedPage: pageMeta,
+            currentPage: pageMeta,
+            savedAt: 'archive-old',
+            annotations: [{ id: 'a9', comment: 'archive-note', targets: [] }]
+          }]));
+        }""",
+        page_meta,
+    )
+    page.reload()
+    page.wait_for_timeout(180)
+    assert len(state(page)["annotations"]) == 1
+    assert len(state(page)["archived"]) == 1
+
+    page.add_init_script(
+        """(() => {
+          if (localStorage.getItem('__vpe_quota_off') === '1') { return; }
+          const desc = Object.getOwnPropertyDescriptor(Storage.prototype, 'setItem');
+          window.__origSetItem = desc.value;
+          Storage.prototype.setItem = function (key, value) {
+            if (String(key) === 'vpe::/main/page.html') {
+              throw new DOMException('quota', 'QuotaExceededError');
+            }
+            return desc.value.call(this, key, value);
+          };
+        })();"""
+    )
+    page.reload()
+    page.wait_for_timeout(180)
+    enter(page)
+    click_center(page, "#card2")
+    page.evaluate("__VPE__.commit('memory-note', 'question');")
+    page.wait_for_timeout(100)
+
+    s = state(page)
+    assert s["storageState"] == "memory", s
+    assert store_status(page) == "仅内存", store_status(page)
+    current_raw = page.evaluate("() => localStorage.getItem('vpe::/main/page.html')")
+    assert current_raw == seed_raw, "写失败时当前键不得被覆盖"
+    exported = export_data(page)
+    assert {a["comment"] for a in exported["annotations"]} == {"seed-note", "memory-note"}, exported
+
+    open_store(page)
+    with page.expect_download() as dl:
+        assert click_store_action(page, "导出当前批注"), "存储面板应有导出当前批注"
+    current_payload = json.loads(Path(dl.value.path()).read_text(encoding="utf-8"))
+    assert {a["comment"] for a in current_payload["annotations"]} == {"seed-note", "memory-note"}
+    assert page.evaluate("() => localStorage.getItem('vpe::/main/page.html')") == seed_raw
+
+    with page.expect_download() as dl2:
+        assert click_store_action(page, "导出旧版归档"), "存储面板应有导出旧版归档"
+    archived_payload = json.loads(Path(dl2.value.path()).read_text(encoding="utf-8"))
+    assert len(archived_payload["records"]) == 1, archived_payload
+
+    page.once("dialog", lambda d: d.dismiss())
+    assert click_store_action(page, "清理已归档批次"), "存储面板应有清理入口"
+    page.wait_for_timeout(120)
+    assert len(state(page)["archived"]) == 1, "取消确认后不得删除归档"
+    assert page.evaluate("() => !!localStorage.getItem('vpe::archived::/main/page.html')")
+
+    page.once("dialog", lambda d: d.accept())
+    assert click_store_action(page, "清理已归档批次")
+    page.wait_for_timeout(150)
+    assert len(state(page)["archived"]) == 0
+    assert page.evaluate("() => localStorage.getItem('vpe::archived::/main/page.html')") is None
+    assert page.evaluate("() => localStorage.getItem('vpe::/main/page.html')") == seed_raw, \
+        "清理归档不得删除未归档的当前原件"
+
+    page.evaluate(
+        """() => {
+          localStorage.setItem('__vpe_quota_off', '1');
+          if (window.__origSetItem) { Storage.prototype.setItem = window.__origSetItem; }
+        }"""
+    )
+    assert click_store_action(page, "重试保存"), "清理后应有重试保存"
+    page.wait_for_timeout(150)
+    s = state(page)
+    assert s["storageState"] == "saved", s
+    assert store_status(page) == "已保存", store_status(page)
+
+    page.reload()
+    page.wait_for_timeout(180)
+    s = state(page)
+    assert {a["comment"] for a in s["annotations"]} == {"seed-note", "memory-note"}, s
+    assert len(s["archived"]) == 0
+    print("PASS 当前键配额失败 / 清理取消无损 / 导出后清理恢复落盘")
 
 
 def test_corrupt_archive_preserved(page, base: str) -> None:
@@ -888,6 +1060,65 @@ def test_corrupt_archive_preserved(page, base: str) -> None:
         "() => localStorage.getItem('vpe::archived::/ver/page.html')"
     ) == broken, "刷新后仍应保留原串"
     print("PASS ARCHIVE_KEY 损坏：原串不覆盖、旧记录与原文均可导出")
+
+
+def test_lexicon_full_precedence_and_safe_fallback(page, base: str, root: Path) -> None:
+    """FULL 表优先；只有旧运行时的安全子集时不得给出 medium/精确行。"""
+    page_meta = "{ path: '/lex/lex.html', sha256: 'c" + "0" * 63 + \
+                "', bytes: 256, title: 'lexicon fixture' }"
+    full = """{
+      v: 1,
+      files: ['app.js', 'tpl_a/card.html', 'gen.py'],
+      lines: {
+        'app.js:7': 'status text', 'tpl_a/card.html:4': 'status text',
+        'gen.py:9': 'status text', 'app.js:8': 'vote'
+      },
+      lex: {
+        'str:status text': [[0, 7], [1, 4], [2, 9]],
+        'cls:status-line': [[0, 7], [1, 4], [2, 9]],
+        'cls:vote': [[0, 8]]
+      }
+    }"""
+    safe = """{
+      v: 1,
+      files: ['app.js', 'tpl_a/card.html', 'gen.py'],
+      lines: { 'app.js:8': 'vote' },
+      lex: { 'cls:vote': [[0, 8]] }
+    }"""
+    common = """<!doctype html><html><head><meta charset="utf-8"><title>lexicon fixture</title>
+<style>.status-line{padding:10px;border:1px solid #ccc;width:240px}
+.vote{display:inline-block;padding:4px}</style></head><body>
+<div id="mwrap"><div id="vote-a" class="vote">A</div><div id="vote-b" class="vote">B</div>
+<div class="status-line">status text</div></div>
+<script>
+window.__VPE_PAGE__ = %s;
+window.__VPE_LEXICON__ = %s;
+%s
+</script><script src="/annotator.js"></script>
+</body></html>""" % (page_meta, safe, "window.__VPE_LEXICON_FULL__ = " + full + ";")
+
+    write(root / "lex/full.html", common)
+    write(root / "lex/safe.html", common.replace(
+        "window.__VPE_LEXICON_FULL__ = " + full + ";", ""))
+
+    reset(page, base + "/lex/full.html")
+    enter(page)
+    click_center(page, ".status-line")
+    src = state(page)["selected"][0]["src"]
+    assert src["origin"] == "lexicon", src
+    assert src["confidence"] == "ambiguous" and src["coord"] is None, src
+    assert len(src["candidates"]) == 3, src
+    assert {c["file"] for c in src["candidates"]} == {
+        "app.js", "tpl_a/card.html", "gen.py"}, src
+
+    reset(page, base + "/lex/safe.html")
+    enter(page)
+    click_center(page, ".status-line")
+    src = state(page)["selected"][0]["src"]
+    assert src["coord"] is None, "安全子集不得给出精确行：" + repr(src)
+    assert src["confidence"] not in ("high", "medium"), src
+    assert src["weak"] is True, src
+    print("PASS LEXICON_FULL 优先 / 旧安全子集不冒精确行")
 
 
 def test_weak_evidence(page, base: str) -> None:
@@ -1057,7 +1288,15 @@ def main() -> int:
                     test_quota_failure_keeps_original(quota_ctx.new_page(), base)
                 finally:
                     quota_ctx.close()
+                cleanup_ctx = browser.new_context(
+                    viewport={"width": 1280, "height": 900}, accept_downloads=True
+                )
+                try:
+                    test_current_key_quota_and_cleanup(cleanup_ctx.new_page(), base)
+                finally:
+                    cleanup_ctx.close()
                 test_corrupt_archive_preserved(page, base)
+                test_lexicon_full_precedence_and_safe_fallback(page, base, root)
                 test_weak_evidence(page, base)
                 test_unverified_and_old_target(page, base)
                 test_viewport_unchanged(page, base)
