@@ -36,9 +36,11 @@ python scripts/make_annotator.py <页面.html> [输出.html] [--source <源码�
   [提示] 含 16 个 canvas：像素在进入批注时移植；图形若依赖参数，请先在原生模式调好参数再进入
   [提示] 含 2 个交互控件：快照内控件不可交互（值保留、拖动无效），请在进入批注前把参数调到位
   页面指纹: sha256 dc5ad5e9fdcf…  (746383 bytes)
-  坐标来源: 页面自带 data-src（优先），另含 静态索引 128 个元素 ｜ 运行时反查表 43 个锚点（反查源 3 个）
+  坐标来源: 页面自带 data-src（优先），另含 静态索引 128 个元素 ｜ 运行时反查表 43 个锚点（当前运行时可用 43 个，反查源 3 个）
   生成器指纹: 页面未声明（非 generate_page.py 产物，或页面版本过旧）
 ```
+
+生成时会读 `--annotator` 源码里的能力声明 `window.__VPE_CAPABILITIES__.multiCandidateAmbiguous = true`：声明了，`__VPE_LEXICON__` 就是完整反查表；没声明，只把「唯一 `id:` 锚点」的安全子集放进 `__VPE_LEXICON__`，完整表另存 `__VPE_LEXICON_FULL__`，并打印 `[兼容] … 已从 __VPE_LEXICON__ 降级 …`。旧运行时只读 `__VPE_LEXICON__`，因此 class / 文本 / i18n 与多候选锚点不参与；完整表只给声明能力的新运行时读。
 
 ### 2. 用户在副本上批注
 
@@ -58,17 +60,18 @@ python scripts/make_annotator.py <页面.html> [输出.html] [--source <源码�
 | 拖浮层标题栏（工具栏最左侧是 `⠿`） | 移动工具栏、待批注面板、候选列表、批注列表 |
 | 「让路」按钮，或按 `` ` ``（焦点在页面时） | 所有浮层变淡并放行鼠标，点击穿透到页面；右下角「恢复浮层」或再按 `` ` `` 还原 |
 | 点大头钉 | 收起图钉、区域框与候选列表；在别处点选会直接开始新的选择，不需要先解除固定 |
-| 「旧版批注 (N)」 | 只读查看 / 单独导出已归档的旧版本批注；N 是归档批次数，不是批注条数（仅换版后出现，导出文件名 `annotations-archive.json`） |
+| 「旧版批注 (N)」 | 只读查看 / 单独导出已归档的旧版本批注；N 是归档批次数，不是批注条数；只要归档非空就显示（含同版旧记录、损坏原文），不限于换版（导出文件名 `annotations-archive.json`） |
 | `Esc`（焦点在页面时） | 先取消定点 / 区域，再关闭候选与批注列表，最后退出模式 |
+| 「已保存」/「仅内存」/「归档阻断」 | 存储状态按钮：点开「存储与恢复」可导出当前批注、导出旧版归档、重试保存、清理已归档批次 |
 | 「导出」 | 下载 `annotations.json` |
 
 **快捷键有焦点限制**：`Esc` 与 `` ` `` 只在页面本体获得焦点时生效；光标在意见框、输入框或工具栏按钮上时，先把焦点移出输入框（例如点一下浮层标题栏），或改用「退出」「让路」按钮。
 
-一次点击已经完成「选中 + 加入待批注」，不需要先点候选行再提交。默认目标依次取：最内层带 `id` / `class` 的元素、最内层纯文本块、位置项；被点中的只是纯容器时，再从候选列表里选。候选列表用于改选：点行正文换目标，点行首方框多选。
+一次点击已经完成「选中 + 加入待批注」，不需要先点候选行再提交。默认目标跳过 `html` / `body` / `head`：先取 DOM 顺序中第一个自身带 `id` / `class` 的元素；没有则取第一个非结构元素（纯容器也可以，如 `#wrap`）；最后退到位置项。被点中的只是纯容器而你想改的是里面内容时，再从候选列表里选。候选列表用于改选：点行正文换目标，点行首方框多选。
 
 图标不保证先落 `path`：按钮自身有 `id` / `class` 或直接文本时，默认可能已经是 `button`。如果落在内层 `svg` / `path`，连续点 `↑ 父级`（`path` → `svg` → `button`）换到承载点击行为的按钮，或用 `↓ 子级` 回去；按钮在「其他」分组时先展开该组，再点行正文选中它，之后仍可用 `↑` / `↓` 逐层微调。
 
-要批注相邻的一排按钮、卡片等兄弟元素，先点工具栏「区域」或 `Shift` + 拖框住整组，再在候选列表里点某一行的正文把它换成主目标、点其余行首 `○` / `✓` 加选；也可以先单击第一个，再逐个勾选，但每次单击都会替换当前目标。区域只是框选工具，提交前把区域本身换掉或取消勾选，避免把整块区域一起导出。
+要批注相邻的一排按钮、卡片等兄弟元素，先点工具栏「区域」或 `Shift` + 拖框住整组，再在候选列表里点某一行的正文把它换成主目标、点其余行首 `○` / `✓` 加选。区域只是框选工具，提交前把区域本身换掉或取消勾选，避免把整块区域一起导出。
 
 列表、图钉、高亮框都会跟随滚动。
 
@@ -78,11 +81,11 @@ python scripts/make_annotator.py <页面.html> [输出.html] [--source <源码�
 
 读批注 JSON，对每条批注的 `targets[].src.coord` 定位源码，改完后重新生成页面并校验。
 
-**先做版本对账**：批注里的 `page.sha256` + `bytes` 标识批注所依据的页面版本。同一路径、同一版本时，打开副本会自动恢复上次批注；版本不一致时，旧记录移到归档（`vpe::archived::<pathname>`，按路径保存，不设条数上限），当前版本不加载、也不随新版导出，工具栏出现「旧版批注 (N)」，其中 N 是归档批次数，不是批注条数；同时提示 `检测到 M 条旧版批注：已归档，不随本版导出`，M 是本批的批注条数。归档可单独导出（文件名 `annotations-archive.json`，schema `page-annotations/archive/v1`，正常记录含 `storedPage` 与 `currentPage`；损坏或格式不符的原记录以 `raw` 保留）。导出的 `page` 字段带 `versionStatus`（`match` / `unverified` / `mismatch`）与 `archivedCount`。
+**先做版本对账**：批注里的 `page.sha256` + `bytes` 标识批注所依据的页面版本。同一路径、同一版本时，打开副本会自动恢复上次批注；版本不一致时，旧记录移到归档（`vpe::archived::<pathname>`，按路径保存，不设条数上限），当前版本不加载、也不随新版导出。只要归档非空，工具栏就显示「旧版批注 (N)」，包括同版旧记录与损坏原文，不限于换版；N 是归档批次数，不是批注条数。同时提示 `检测到 M 条旧版批注：已归档，不随本版导出`，M 是本批的批注条数。归档可单独导出（文件名 `annotations-archive.json`，schema `page-annotations/archive/v1`，正常记录含 `storedPage` 与 `currentPage`；损坏或格式不符的原记录以 `raw` 保留）。导出的 `page` 字段带 `versionStatus`（`match` / `unverified` / `mismatch`）与 `archivedCount`。
 
-浏览器存储配额不足时，归档会失败：原 `vpe::<pathname>` 记录保留、不被覆盖，之后的批注只留在当前页面内存里，刷新即丢；此时先导出旧版，再腾出空间或换浏览器配置。工具栏的 N（批次数，不是批注条数）按当前内存中的归档列表计数，包含本次未写入存储的记录，可立即单独导出；它没有写进 `vpe::archived::<pathname>`，刷新后不会留在归档 key 里。
+**写盘失败会明说，不假装已保存**：正常写入后状态为「已保存」；当前键写失败（如配额不足）转为「仅内存」，提示刷新会丢，原 `vpe::<pathname>` 记录保持不动；归档写失败转为「归档阻断」，原记录保留、当前修改只在内存。三态按钮点开「存储与恢复」：`导出当前批注`、`导出旧版归档`（归档非空时）、`重试保存`（非已保存时）、`清理已归档批次`。清理前必须先导出旧版，且只删除归档 key，不碰当前 key；归档含损坏原文时拒绝清理。**损坏数据不会被清理或重试修复**：导出原文也不会自动解除阻断，重试只重试写盘 / 归档；恢复前本页新批注须单独导出。归档的 N 按当前内存中的归档列表计，可能包含本次未写入存储的批次，可立即导出，刷新后不留在归档 key 里。
 
-**不要直接把旧版批注套到新页面**：先确认旧意见是否仍然成立，再在新版本上重新指认。批注记录缺 `page.sha256`（旧格式、二次编辑过的 JSON），或打开的副本没有注入 `PAGE_META` 时，`versionStatus` 为 `unverified`，仍会恢复但提示未核验；正常用 `make_annotator.py` 生成的副本（包括手工 HTML）都带页面指纹。
+**不要直接把旧版批注套到新页面**：先确认旧意见是否仍然成立，再在新版本上重新指认。只有**载入已有存档**、且记录或当前页面任一侧缺 `page.sha256` 时，`versionStatus` 才是 `unverified`，仍会恢复但提示未核验；首次进入、没有旧存档时不进版本核验，导出 `versionStatus` 为 `match`。正常用 `make_annotator.py` 生成的副本（包括手工 HTML）都带页面指纹。
 
 **读 `confidence` 决定信到什么程度**：
 
@@ -99,7 +102,7 @@ python scripts/make_annotator.py <页面.html> [输出.html] [--source <源码�
 
 `src.kind` 是静态索引给出的行类型（`literal` / `logic` / `registry` / `data` / `header` 等），**不是目标的 `kind`**（`element` / `point` / `region`）。`kind: "data"`（`td`）表示单元格值可能来自数据源；`kind: "header"`（`th`）表示表头 / 列名可能来自模板或数据配置。两者都只是提示：表格结构可能由前端拼接，改模板不一定生效。
 
-`low` 有两种来源：静态索引的 class 候选固定为 `low`；运行时反查的弱子串命中也是 `low`。运行时 class 锚点只有在区域投票支持且唯一时才给 `medium`，否则标 `ambiguous`；静态 class 不因区域上下文升为 `medium`。`candidates` 列出并列候选（静态索引最多 4 条，运行时反查按实际命中），每项通常有 `file` / `line` / `lineText` / `kind` / `confidence` / `why`；旧索引或继承候选的 `kind` / `confidence` / `why` 可能为 `null`，不要自行推断。`file` 是相对所有 `--source` 公共父目录的 POSIX 路径，同名文件靠目录前缀区分；`lineText` 是该行原文（长行截断到 200 字符）。
+`low` 有两种来源：静态索引的 class 候选固定为 `low`；运行时反查的弱子串命中也是 `low`。运行时 class 锚点只有在区域投票支持且唯一时才给 `medium`，否则标 `ambiguous`；静态 class 不因区域上下文升为 `medium`。`candidates` 列出并列候选（静态索引最多 4 条，运行时反查按实际命中），每项固定 `file` / `line` / `lineText` / `kind` / `confidence` / `why`：静态索引的后三项有值，运行时 `origin: "lexicon"` 的候选则 `kind` / `confidence` / `why` 固定为 `null`，只有文件、行号与行文本可用，不要自行推断。`file` 是相对所有 `--source` 公共父目录的 POSIX 路径，同名文件靠目录前缀区分；`lineText` 是该行原文（长行截断到 200 字符）。
 
 界面上的来源徽标与字段对应：绿色坐标 = 精确行；`候选 N` = `ambiguous` / `conflict`；`区域归属` = `region`；`继承行` = `inherited`；`弱证据` = 静态或运行时的 `low` / `medium` 等仍有 `coord` 的弱来源；`无精确行` = 有来源但没有 `coord`；`无坐标` = `src` 为 `null`。`弱证据` 不等于运行时歧义：运行时多候选显示 `候选 N`，运行时只定位到区域显示 `区域归属`。悬停徽标可看 `origin` / `confidence` / `coord` / `lineText` / `why` 与候选文件行。徽标只是提示，最终以导出 JSON 为准。
 
@@ -148,7 +151,7 @@ python scripts/make_annotator.py <页面.html> [输出.html] [--source <源码�
 }
 ```
 
-`target` 另有自己的 `kind` 与 `type`（`element` / `point` / `region`），不要和 `src.kind` 混读。`src` 的 `lineText` / `candidates` / `region` / `file` / `line` 都是可选字段：`data-src` 来源通常只有 `coord`、`origin`、`own`、`from`、`hop`、`confidence`，静态索引与运行时反查才可能带候选。
+`target` 另有自己的 `kind` 与 `type`（`element` / `point` / `region`），不要和 `src.kind` 混读。`src.kind` 只有静态索引给出的行类型；`data-src` 与运行时 `lexicon` 来源通常为 `null`。`src` 的 `lineText` / `candidates` / `region` / `file` / `line` 都是可选字段：`data-src` 来源通常只有 `coord`、`origin`、`own`、`from`、`hop`、`confidence`，静态索引与运行时反查才可能带候选。
 
 `origin: "data-src"` 时 `from` 是携带 `data-src` 的元素标签名（自身或最近祖先），`hop` 是向上找了几层（0 为自身）；其他来源 `from` 通常为 `null`、`hop` 为 0。`lineText` 是坐标那一行的原文，**先看它再决定怎么改**——它能立刻暴露坐标是否指对了地方。
 
@@ -160,11 +163,13 @@ python scripts/make_annotator.py <页面.html> [输出.html] [--source <源码�
   "origin": "lexicon",
   "own": true,
   "confidence": "ambiguous",
-  "why": "同名模板重复文案，自身有 2 个候选，不采信为精确行",
-  "region": "templates/panel.html",
+  "why": "文本精确 有 2 个候选，仅自身投票，不采信为精确行",
+  "kind": null,
+  "lineText": null,
+  "region": null,
   "candidates": [
-    { "file": "templates/a/panel.html", "line": 42, "lineText": "…", "kind": "literal", "confidence": "high", "why": "文本唯一命中" },
-    { "file": "templates/b/panel.html", "line": 42, "lineText": "…", "kind": "literal", "confidence": "high", "why": "文本唯一命中" }
+    { "file": "templates/a/panel.html", "line": 42, "lineText": "确定", "kind": null, "confidence": null, "why": null },
+    { "file": "templates/b/panel.html", "line": 42, "lineText": "确定", "kind": null, "confidence": null, "why": null }
   ]
 }
 ```
@@ -248,8 +253,8 @@ f'<span{_src(f"gen:STAGE_META.{func}")}>{label}</span>'
 - **表格单元格与表头只给提示，不给确定坐标**：`<td>` 的 `src.kind` 为 `"data"`，提示单元格值可能来自数据源；`<th>` 为 `"header"`，提示表头 / 列名可能来自模板或数据配置。二者自身通常没有字面量，只能继承容器或给区域；不要只改渲染模板就以为改到了数据。
 - **候选文件是相对路径，基准不是项目根**：`candidates[].file` 相对本次所有 `--source` 的公共父目录（POSIX），跨目录时保留 `src/modal.js`、`tpl/a.html` 这样的前缀。`--source` 应放在同一盘、同一父目录下；跨盘符时公共父目录会退化，文件名可能失去区分度。
 - **同名模板重复文案默认是歧义**：两个模板都有同一句文案时，返回 `ambiguous` 与多个相对路径候选，不给精确行。先按 `file` / `lineText` 区分，仍不能确定就问用户，不要按候选顺序改。
-- **版本变化不销毁旧批注**：源页面重新生成后副本仍是旧的。对账靠 `page.sha256` + `bytes`；换版时旧记录归档、不随新版导出，归档不设条数上限、可单独导出（见工作流第 3 步）。归档写入失败时原记录保留，之后的批注只留在当前页面，先导出旧版。
-- **旧读取器仍可用**：只读 `coord` / `confidence` / `why` / `kind` / `lineText` 的旧代码不会把歧义条目当精确行（歧义时 `coord` 为 `null`），`candidates` 被忽略也不影响导出。
+- **版本变化不销毁旧批注**：源页面重新生成后副本仍是旧的。对账靠 `page.sha256` + `bytes`；换版时旧记录归档、不随新版导出，归档不设条数上限、可单独导出（见工作流第 3 步）。归档写入失败时原记录保留，之后的批注只留在当前页面；普通写盘失败也会显示「仅内存」，先导出当前批注再重试或清理归档。
+- **旧读取器只拿安全子集**：`--annotator` 未声明 `multiCandidateAmbiguous` 时，`__VPE_LEXICON__` 只保留 `len(pairs) == 1` 且以 `id:` 开头的锚点；class / 文本 / i18n 与多候选锚点不参与，完整表另存在 `__VPE_LEXICON_FULL__`，由声明能力的新运行时（p12）优先读取。旧运行时因此不会把多候选或文本子串当精确行，但只承诺静态可核实的下限，不承诺绝不误指；不要把 `__VPE_LEXICON_FULL__` 写成旧运行时能读的入口。
 - **自动化验证时不要调 `exportJSON()` / `exportArchived()`**：它们内部 `a.click()` 触发文件下载，无头浏览器会挂起等待。用 `window.__VPE__.exportText()` 取当前版本 JSON 文本，`window.__VPE__.archived()` 取归档数组，或直接读 `window.__VPE__.state.annotations`；`select(item)` / `focus()` 可复现点选与聚焦。
 
 ## 自检
@@ -271,7 +276,7 @@ python scripts/make_annotator.py <页面.html> <输出.html> --verify
 
 覆盖快照建立/还原、canvas 移植前后 `toDataURL()` 是否一致、UI 挂载、图钉对齐、滚动跟随、点选与提交链路、`disabled` 隔离、让路穿透，以及 JS 异常。
 
-页面没有 canvas 时 `canvas 像素移植` 会是 `✗`（没有可移植对象）；页面不足一屏时，自检末尾「其余为 false 的项」里的滚动项也会为 `false`。这两类都不是运行时回归失败。
+页面没有 canvas 时 `canvas 像素移植` 会是 `✗`（没有可移植对象）；页面不足一屏时，自检末尾「其余为 false 的项」里的滚动项也会为 `false`。这两类都不是运行时回归失败。`--verify` 验证的是副本里的运行时交互，不重新判断 `--annotator` 能力；能力分流看生成输出的 `[兼容]` 提示。
 
 ## 场景回归
 
