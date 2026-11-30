@@ -37,7 +37,7 @@ m1zukiri-skills/
 | [rhizome](skills/rhizome/) | 轻量搜索纪律：不凭记忆作答、溯源一手、转载去重、区分口径、知不知为不知 |
 | [colorful-palette](skills/colorful-palette/) | 基于《配色设计速查手册》（红糖美学著）的配色知识库：7 大色系、162 类意象配色、52 类大自然配色、20 种流行风格，共 1583 个配色方案（CMYK + RGB 取自书中印刷色号，HEX 为派生值） |
 | [gbt7714-citation](skills/gbt7714-citation/) | 按 GB/T 7714—2025《信息与文献 参考文献著录规则》生成、格式化、核对中英文参考文献条目，覆盖期刊/图书/学位论文/会议/标准/专利/报告/网页等全部文献类型，并可将 2015 版旧格式升级为 2025 版 |
-| [visual-page-editor](skills/visual-page-editor/) | 让用户在任意 HTML 页面上点选元素、添加批注与修改意见，并把每条批注对应回源码位置（文件 + 行号），供 agent 直接改源码；自动识别页面产生方式（生成器注入 `data-src` / 离线反查），对含 canvas 的页面移植像素以保证批注时图形非空白。配套三个脚本：`make_annotator.py`（生成批注副本）、`index_elements.py`（离线反查坐标）、`build_lexicon.py`（字面量词典） |
+| [visual-page-editor](skills/visual-page-editor/) | 让用户在任意 HTML 页面上点选元素、添加批注与修改意见，并把每条批注对应回源码位置（文件 + 行号），供 agent 直接改源码；逐元素识别生成器注入 `data-src`、静态索引与运行时反查，混合页面里未标注的弹窗也能给候选，同名模板重复文案并列候选并标 `ambiguous`，不武断指行；单击即选，支持 `↑ 父级` / `↓ 子级` 改选嵌套图标；按页面哈希区分版本，旧版批注归档保留、不混入新版；含 canvas 的页面移植像素。配套三个脚本：`make_annotator.py`（生成批注副本）、`index_elements.py`（离线反查坐标）、`build_lexicon.py`（字面量词典） |
 | [courseware-annotator](skills/courseware-annotator/) | 把课件 PDF 变成本机可批注的阅读工作台：页面上点选行/公式块/框选区域写问题，批注存「页码 + 归一化坐标」；用户把「复制提问」发进对话后，agent 按坐标从 300 dpi 页图裁剪复核（文字层丢公式信息也不影响定位），再把解答写回、页面自动刷新。配套 5 个脚本（创建 / 构建 / 服务 / 阅卷 / 自检）与离线前端（KaTeX + marked） |
 | [meeting-transcript-correction](skills/meeting-transcript-correction/) | 会议录音转写校正：用现场 PPT/白板照片、上下文与学校/机构/论文/标准等公开来源，找出可确认的听写错误、缺失与矛盾，产出「校正版 + 校正说明 + 幻灯片原文」。默认学术资产模式（经权威来源确认后可直接改正原文错误，保留原词与依据），也可切到逐字保真模式；内含证据分级、产出模板、裁图脚本与一致性自检脚本 |
 | [alas-ctrl](skills/alas-ctrl/) | 碧蓝航线自动化脚本 ALAS 的控制与监控层：查状态、启停调度器、调任务开关与时间、改运营设置、诊断卡死与人工接管、跑看门狗自愈。不改 ALAS 源码，只依赖配置与日志；一切能由 ALAS 完成的玩法都通过改任务配置驱动，不自行点屏幕。含授权分级（读/进程/调度/设置/资源）与状态机（RUNNING/WAITING/STUCK/NEEDS_HUMAN/DOWN/CONFLICT） |
