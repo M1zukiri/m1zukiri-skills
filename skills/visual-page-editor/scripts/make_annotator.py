@@ -15,7 +15,6 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_ANNOTATOR = HERE.parent / "assets" / "annotator.js"
-RUNTIME_EXTS = {".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx"}
 
 sys.dont_write_bytecode = True   # 不在 skill 目录里留 __pycache__（.pyc 会嵌绝对路径）
 sys.path.insert(0, str(HERE))
@@ -497,6 +496,12 @@ def offline_index(src: Path, out_json: Path, sources: list) -> dict:
             entry["why"] = "%s；%s" % (note["why"], entry["why"])
         return entry
 
+    # 路径计数必须来自全部 DOM 节点，不能只看「有定位条目」的节点：
+    # 重复 id 的另一个节点可能没有候选，借它的同路径 high 仍然会错指。
+    path_totals = {}
+    for e in data.get("elements", []):
+        path_totals[e["path"]] = path_totals.get(e["path"], 0) + 1
+
     grouped = {}
     for e in data.get("elements", []):
         entry = build_entry(e)
@@ -505,15 +510,12 @@ def offline_index(src: Path, out_json: Path, sources: list) -> dict:
 
     index = {}
     for path, group in grouped.items():
-        if len(group) == 1:
+        total = path_totals.get(path, len(group))
+        if len(group) == 1 and total == 1:
             index[path] = group[0]
             continue
-        # 重复 id 会让多个 DOM 元素共用同一 CSS 路径；运行时的 elementPath
-        # 也停在 id，无法区分。除非所有元素指向同一行，否则不给精确坐标。
-        coords = {(g["coord"], g["confidence"]) for g in group}
-        if len(coords) == 1 and next(iter(coords))[0]:
-            index[path] = group[0]
-            continue
+        # 同一 CSS 路径只要对应多个 DOM 节点，运行时 elementPath 就无法区分；
+        # 即使当前条目都指向同一行，也不能借同路径节点的 high 冒充唯一。
         cands, seen = [], set()
         notes = [g for g in group if g.get("kind") in ("data", "header")]
         for g in group:
@@ -523,7 +525,9 @@ def offline_index(src: Path, out_json: Path, sources: list) -> dict:
                     continue
                 seen.add(key)
                 cands.append(c)
-        why = "页面有 %d 个元素共用同一 CSS 路径（重复 id 或相同锚点），无法唯一定位" % len(group)
+        why = "页面有 %d 个元素共用同一 CSS 路径（重复 id 或相同锚点），无法唯一定位" % total
+        if total > len(group):
+            why += "；其中 %d 个没有定位条目" % (total - len(group))
         if notes:
             why = "%s；%s" % (notes[0].get("why"), why)
         if len(cands) > 4:
@@ -712,14 +716,10 @@ def main() -> int:
     if sources:
         with tempfile.TemporaryDirectory(prefix="vpe-index-") as td:
             index, _ = offline_index(src, Path(td) / "index.json", sources)
-        # 混合页的静态节点已由 data-src / INDEX 覆盖，倒排表只服务运行时 JS。
-        # 把模板也喂进去会让同名 class 在区域投票里与运行时文件平票，
-        # 进而把弹窗错指到模板；这里只保留脚本源，宁缺勿错。
-        lex_sources = ([s for s in sources if s.suffix.lower() in RUNTIME_EXTS]
-                       if has_inline_src else sources)
-        if lex_sources:
-            lexicon = build_lexicon.build(lex_sources,
-                                          build_lexicon.common_root(lex_sources))
+        # 倒排表必须覆盖全部来源：模板/生成器里的字面量常被运行时搬进弹窗，
+        # 只喂脚本会把多来源文本裁成假唯一。多候选是否可采信由运行时判定，
+        # 这里不先验地丢掉非脚本源。
+        lexicon = build_lexicon.build(sources, build_lexicon.common_root(sources))
     elif not has_inline_src and not raw_sources:
         print("  [警告] 未指定源码且默认集合为空（页面不在源码目录旁）："
               "批注将不含源码坐标，请用 --source 指定")
@@ -769,10 +769,8 @@ def main() -> int:
         lex = lexicon.get("lex", {})
         multi = sum(1 for v in lex.values() if len(v) > 1)
         prefix = "页面自带 data-src（优先），另含 " if has_inline_src else ""
-        lex_n = len([s for s in sources if s.suffix.lower() in RUNTIME_EXTS]) \
-            if has_inline_src else len(sources)
         print("  坐标来源: %s静态索引 %d 个元素 ｜ 运行时反查表 %d 个锚点（反查源 %d 个）"
-              % (prefix, len(index), len(lex), lex_n))
+              % (prefix, len(index), len(lex), len(sources)))
         if multi:
             print("    其中 %d 个锚点有多候选：运行时只标 ambiguous 并列候选，"
                   "由上下文投票决定采信哪一个" % multi)
