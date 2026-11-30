@@ -159,6 +159,47 @@ window.__VPE_INDEX__ = {
 </body></html>"""
         write(root / "weak/weak.html", weak)
 
+        tie = """<!doctype html>
+<html><head><meta charset="utf-8"><title>class tie fixture</title>
+<script>
+window.__VPE_PAGE__ = { path: '/tie/tie.html', sha256: 'b' + '0'.repeat(63), bytes: 512, title: 'class tie fixture' };
+window.__VPE_LEXICON__ = {
+  v: 1,
+  files: { '0': 'src/app.js', '1': 'src/tpl_a/card.html', '2': 'src/tpl_b/card.html' },
+  lines: { 'src/app.js:5': 'renderStatus(text)', 'src/tpl_a/card.html:4': '<div class="status-line">', 'src/tpl_b/card.html:6': '<div class="status-line">' },
+  lex: { 'cls:status-line': [[1, 4], [0, 5], [2, 6]] }
+};
+</script></head><body>
+<div id="runtime-root"><div class="status-line">状态：运行中</div></div>
+<div style="height:800px"></div>
+<script src="/annotator.js"></script>
+</body></html>"""
+        write(root / "tie/tie.html", tie)
+
+        text = """<!doctype html>
+<html><head><meta charset="utf-8"><title>text exact fixture</title>
+<script>
+window.__VPE_PAGE__ = { path: '/text/text.html', sha256: 'c' + '0'.repeat(63), bytes: 512, title: 'text exact fixture' };
+window.__VPE_LEXICON__ = {
+  v: 1,
+  files: { '0': 'src/app.js', '1': 'src/tpl_a/card.html' },
+  lines: {
+    'src/app.js:1': "return 'Alpha';",
+    'src/app.js:6': "badge = 'Alpha';",
+    'src/tpl_a/card.html:3': '<span>Alpha card</span>'
+  },
+  lex: {
+    'str:Alpha': [[0, 1], [0, 6]],
+    'str:Alpha card': [[1, 3]]
+  }
+};
+</script></head><body>
+<div id="txt">Alpha</div>
+<div style="height:800px"></div>
+<script src="/annotator.js"></script>
+</body></html>"""
+        write(root / "text/text.html", text)
+
 
 def serve(root: Path) -> ThreadingHTTPServer:
     handler = partial(QuietHandler, directory=str(root))
@@ -213,6 +254,7 @@ def state(page) -> dict:
               };
             }),
             versionStatus: s.versionStatus,
+            placeMode: s.placeMode || null,
             list: !!(host && host.shadowRoot && host.shadowRoot.querySelector('.list')),
             archivePanel: !!(host && host.shadowRoot && host.shadowRoot.querySelector('.panel'))
           };
@@ -323,6 +365,21 @@ def click_list_button(page, text: str) -> bool:
     )
 
 
+def click_toolbar_button(page, text: str) -> bool:
+    return page.evaluate(
+        """(text) => {
+          const sr = document.getElementById('__vpe_host').shadowRoot;
+          const b = Array.from(sr.querySelectorAll('.bar button')).find(function (x) {
+            return x.textContent.trim() === text;
+          });
+          if (!b) { return false; }
+          b.click();
+          return true;
+        }""",
+        text,
+    )
+
+
 def export_data(page) -> dict:
     return json.loads(page.evaluate("__VPE__.exportText();"))
 
@@ -363,6 +420,11 @@ def test_single_click_rows_and_hierarchy(page, base: str) -> None:
     assert s["selected"][0]["id"] == "card1", "勾选不得改变当前 anchor"
     assert s["selected"][1]["id"] == "alpha"
     assert s["selected"][1]["src"]["coord"] == "src/app.js:6", s["selected"][1]["src"]
+
+    assert click_list_button(page, "父级"), "缺少父级按钮"
+    s = state(page)
+    assert [x["id"] for x in s["selected"]] == ["wrap", "alpha"], s["selected"]
+    assert all(x["id"] != "card1" for x in s["selected"]), s["selected"]
 
     exit_mode(page)
     enter(page)
@@ -437,6 +499,145 @@ def test_point_region_multi_and_export(page, base: str) -> None:
     print("PASS 定点 / 区域 / 多目标导出")
 
 
+def test_explicit_point_region_buttons(page, base: str) -> None:
+    reset(page, base + "/main/page.html")
+    enter(page)
+
+    assert click_toolbar_button(page, "定点"), "toolbar 应有定点按钮"
+    click_center(page, "#card1")
+    page.wait_for_timeout(120)
+    s = state(page)
+    assert len(s["selected"]) == 1 and s["selected"][0]["kind"] == "point", s["selected"]
+    assert s["list"] is False, "显式定点不应展开候选列表"
+    assert s["placeMode"] is None
+    assert focus_tag(page) == "TEXTAREA"
+    page.evaluate("__VPE__.commit('explicit-point', 'question');")
+    page.wait_for_timeout(80)
+
+    assert click_toolbar_button(page, "区域"), "toolbar 应有区域按钮"
+    b1 = page.locator("#card1").bounding_box()
+    b2 = page.locator("#card2").bounding_box()
+    page.mouse.move(b1["x"] - 6, b1["y"] - 6)
+    page.mouse.down()
+    page.mouse.move(b2["x"] + b2["width"] + 6, b2["y"] + b2["height"] + 6, steps=6)
+    page.mouse.up()
+    page.wait_for_timeout(180)
+    s = state(page)
+    assert len(s["selected"]) == 1 and s["selected"][0]["kind"] == "region", s["selected"]
+    assert s["selected"][0]["anchor"]["rect"]["w"] > 0
+    assert s["placeMode"] is None
+    click_checkbox(page, "card2")
+    assert len(state(page)["selected"]) == 2
+    page.evaluate("__VPE__.commit('explicit-region-multi', 'change-style');")
+    page.wait_for_timeout(80)
+
+    data = export_data(page)
+    point, multi = data["annotations"]
+    assert point["kind"] == "point"
+    assert point["targets"][0]["type"] == "point"
+    assert point["targets"][0]["anchor"]["mode"] == "point"
+    assert point["targets"][0]["anchor"]["docPx"]
+    assert multi["kind"] == "elements"
+    assert [t["type"] for t in multi["targets"]] == ["region", "element"]
+    assert multi["targets"][0]["anchor"]["mode"] == "region"
+    assert multi["targets"][0]["anchor"]["rect"]["w"] > 0
+
+    exit_mode(page)
+    enter(page)
+    click_center(page, "#card1")
+    added = page.evaluate(
+        """() => {
+          const sr = document.getElementById('__vpe_host').shadowRoot;
+          const items = __VPE__.state.listItems || [];
+          const idx = items.findIndex(function (it) { return it.kind === 'point'; });
+          const rows = Array.from(sr.querySelectorAll('.list .row'));
+          const ck = idx >= 0 && rows[idx] && rows[idx].querySelector('.ck');
+          if (!ck) { return false; }
+          ck.click();
+          return true;
+        }"""
+    )
+    assert added, "列表应有点位复选框"
+    s = state(page)
+    assert [x["kind"] for x in s["selected"]] == ["element", "point"], s["selected"]
+    page.evaluate("__VPE__.commit('point-member', 'question');")
+    page.wait_for_timeout(80)
+
+    exit_mode(page)
+    enter(page)
+    assert click_toolbar_button(page, "区域")
+    b1 = page.locator("#card1").bounding_box()
+    b2 = page.locator("#card2").bounding_box()
+    page.mouse.move(b1["x"] - 6, b1["y"] - 6)
+    page.mouse.down()
+    page.mouse.move(b2["x"] + b2["width"] + 6, b2["y"] + b2["height"] + 6, steps=6)
+    page.mouse.up()
+    page.wait_for_timeout(180)
+    page.evaluate("window.__vpeRegion = __VPE__.state.selected[0];")
+    exit_mode(page)
+    enter(page)
+    click_center(page, "#card2")
+    page.evaluate("__VPE__.toggle(window.__vpeRegion);")
+    page.wait_for_timeout(80)
+    s = state(page)
+    assert [x["kind"] for x in s["selected"]] == ["element", "region"], s["selected"]
+    page.evaluate("__VPE__.commit('region-member', 'change-style');")
+    page.wait_for_timeout(80)
+
+    data = export_data(page)
+    point_member, region_member = data["annotations"][2], data["annotations"][3]
+    assert point_member["kind"] == "elements"
+    assert [t["type"] for t in point_member["targets"]] == ["element", "point"]
+    assert point_member["targets"][1]["anchor"]["mode"] == "point"
+    assert point_member["targets"][1]["anchor"]["docPx"]
+    assert region_member["kind"] == "elements"
+    assert [t["type"] for t in region_member["targets"]] == ["element", "region"]
+    assert region_member["targets"][1]["anchor"]["mode"] == "region"
+    assert region_member["targets"][1]["anchor"]["rect"]["w"] > 0
+    print("PASS 显式定点/区域按钮与多目标几何（含非首 target）")
+
+
+def test_class_tie_degrades(page, base: str) -> None:
+    reset(page, base + "/tie/tie.html")
+    enter(page)
+    click_center(page, ".status-line")
+    s = state(page)
+    assert len(s["selected"]) == 1, s["selected"]
+    src = s["selected"][0]["src"]
+    assert src["coord"] is None, src
+    assert src["confidence"] == "ambiguous", src
+    files = {c["file"] for c in src["candidates"]}
+    assert files == {"src/app.js", "src/tpl_a/card.html", "src/tpl_b/card.html"}, src
+    assert len(src["candidates"]) == 3
+    print("PASS 类名平票降级为候选")
+
+
+def test_text_exact_beats_substring(page, base: str) -> None:
+    reset(page, base + "/text/text.html")
+    enter(page)
+    click_center(page, "#txt")
+    src = state(page)["selected"][0]["src"]
+    assert src["confidence"] == "ambiguous", src
+    files = {c["file"] for c in src["candidates"]}
+    assert files == {"src/app.js"}, src["candidates"]
+    assert {c["line"] for c in src["candidates"]} == {1, 6}, src["candidates"]
+
+    page.evaluate(
+        """() => {
+          window.__VPE_LEXICON__.lex = { 'str:Alpha card': [[1, 3]] };
+        }"""
+    )
+    exit_mode(page)
+    enter(page)
+    click_center(page, "#txt")
+    src = state(page)["selected"][0]["src"]
+    assert src["confidence"] == "low", src
+    assert src["coord"] == "src/tpl_a/card.html:3", src
+    assert src["weak"] is True and src["degraded"] is True, src
+    assert "子串" in (src["why"] or ""), src
+    print("PASS 精确文本优先 / 子串不得单独变精确行")
+
+
 def test_version_restore_and_archive(page, fx: Fixtures, base: str) -> None:
     reset(page, base + "/ver/page.html")
     enter(page)
@@ -494,6 +695,162 @@ def test_version_restore_and_archive(page, fx: Fixtures, base: str) -> None:
     shas = {r["storedPage"]["sha256"] for r in archived_payload["records"]}
     assert len(shas) == 2, shas
     print("PASS 同版恢复 / 换版归档 / v1→v2→v3 / 刷新不重复")
+
+
+def test_archive_does_not_truncate(page, base: str) -> None:
+    reset(page, base + "/ver/page.html")
+    page.evaluate(
+        """() => {
+          const key = 'vpe::/ver/page.html';
+          const akey = 'vpe::archived::/ver/page.html';
+          const archived = [];
+          for (let i = 0; i < 12; i++) {
+            archived.push({
+              archivedAt: '2026-01-01T00:00:00Z',
+              storedPage: { sha256: String(i).padStart(64, '0'), bytes: i + 1 },
+              currentPage: { sha256: 'f'.repeat(64) },
+              savedAt: 'old-' + i,
+              annotations: [{ comment: 'old-note-' + i, targets: [] }]
+            });
+          }
+          localStorage.setItem(akey, JSON.stringify(archived));
+          localStorage.setItem(key, JSON.stringify({
+            schema: 'page-annotations/v1-proto',
+            page: { sha256: 'e'.repeat(64), bytes: 9 },
+            savedAt: 'current',
+            annotations: [{ comment: 'new-page-note', targets: [] }]
+          }));
+        }"""
+    )
+    page.reload()
+    page.wait_for_timeout(200)
+    s = state(page)
+    assert s["versionStatus"] == "mismatch", s
+    assert len(s["archived"]) == 13, "归档不得截断到 12 条：" + str(len(s["archived"]))
+    comments = {c for a in s["archived"] for c in a["comments"]}
+    assert "old-note-0" in comments and "old-note-11" in comments, comments
+    assert "new-page-note" in comments, comments
+    assert s["annotations"] == [], s["annotations"]
+    print("PASS 归档保留超过 12 条")
+
+
+def test_quota_failure_keeps_original(page, base: str) -> None:
+    reset(page, base + "/ver/page.html")
+    page.evaluate(
+        """() => {
+          const key = 'vpe::/ver/page.html';
+          localStorage.removeItem('vpe::archived::/ver/page.html');
+          localStorage.setItem(key, JSON.stringify({
+            schema: 'page-annotations/v1-proto',
+            page: { sha256: 'd'.repeat(64), bytes: 1 },
+            savedAt: 'quota-old',
+            annotations: [{
+              id: 'a1', comment: 'quota-old-note', kind: 'elements',
+              targets: []
+            }]
+          }));
+        }"""
+    )
+    page.add_init_script(
+        """(() => {
+          const desc = Object.getOwnPropertyDescriptor(Storage.prototype, 'setItem');
+          Storage.prototype.setItem = function (key, value) {
+            if (String(key).indexOf('vpe::archived::') === 0) {
+              throw new DOMException('quota', 'QuotaExceededError');
+            }
+            return desc.value.call(this, key, value);
+          };
+        })();"""
+    )
+    page.reload()
+    page.wait_for_timeout(240)
+    s = state(page)
+    assert s["versionStatus"] == "mismatch", s
+    assert s["annotations"] == [], s["annotations"]
+    assert len(s["archived"]) == 1, s["archived"]
+    assert s["archived"][0]["comments"] == ["quota-old-note"], s["archived"]
+
+    stored = page.evaluate(
+        "() => { const raw = localStorage.getItem('vpe::/ver/page.html');"
+        " return raw ? JSON.parse(raw) : null; }"
+    )
+    assert stored and stored["annotations"][0]["comment"] == "quota-old-note", stored
+    assert page.evaluate(
+        "() => localStorage.getItem('vpe::archived::/ver/page.html')"
+    ) is None
+
+    with page.expect_download() as dl:
+        page.evaluate("__VPE__.exportArchived();")
+    payload = json.loads(Path(dl.value.path()).read_text(encoding="utf-8"))
+    comments = {c for r in payload["records"] for c in
+                [x.get("comment") for x in r.get("annotations", [])]}
+    assert "quota-old-note" in comments, payload
+
+    enter(page)
+    click_center(page, "#card1")
+    page.evaluate("__VPE__.commit('blocked-new-note', 'question');")
+    page.wait_for_timeout(100)
+    stored = page.evaluate(
+        "() => JSON.parse(localStorage.getItem('vpe::/ver/page.html'))"
+    )
+    assert stored["annotations"][0]["comment"] == "quota-old-note", stored
+    assert all(a["comment"] != "blocked-new-note" for a in stored["annotations"])
+
+    page.reload()
+    page.wait_for_timeout(220)
+    s = state(page)
+    assert s["versionStatus"] == "mismatch", s
+    assert len(s["archived"]) == 1 and s["archived"][0]["comments"] == ["quota-old-note"], s
+    assert page.evaluate(
+        "() => !!localStorage.getItem('vpe::/ver/page.html')"
+    )
+    print("PASS 归档配额失败：原记录不删不覆盖、可导出、刷新仍在")
+
+
+def test_corrupt_archive_preserved(page, base: str) -> None:
+    reset(page, base + "/ver/page.html")
+    broken = '{not-json'
+    page.evaluate(
+        """(broken) => {
+          localStorage.setItem('vpe::archived::/ver/page.html', broken);
+          localStorage.setItem('vpe::/ver/page.html', JSON.stringify({
+            schema: 'page-annotations/v1-proto',
+            page: { sha256: 'e'.repeat(64), bytes: 1 },
+            savedAt: 'corrupt-old',
+            annotations: [{
+              id: 'a1', comment: 'corrupt-old-note', kind: 'elements',
+              targets: []
+            }]
+          }));
+        }""",
+        broken,
+    )
+    page.reload()
+    page.wait_for_timeout(240)
+    s = state(page)
+    assert s["versionStatus"] == "mismatch", s
+    assert len(s["archived"]) == 2, s["archived"]
+    comments = {c for a in s["archived"] for c in a["comments"]}
+    assert "corrupt-old-note" in comments, s["archived"]
+    assert page.evaluate(
+        "() => localStorage.getItem('vpe::archived::/ver/page.html')"
+    ) == broken, "损坏的归档原串不得被覆盖"
+
+    with page.expect_download() as dl:
+        page.evaluate("__VPE__.exportArchived();")
+    payload = json.loads(Path(dl.value.path()).read_text(encoding="utf-8"))
+    assert any(r.get("raw") == broken for r in payload["records"]), payload
+    assert any(
+        c.get("comment") == "corrupt-old-note"
+        for r in payload["records"] for c in r.get("annotations", [])
+    ), payload
+
+    page.reload()
+    page.wait_for_timeout(220)
+    assert page.evaluate(
+        "() => localStorage.getItem('vpe::archived::/ver/page.html')"
+    ) == broken, "刷新后仍应保留原串"
+    print("PASS ARCHIVE_KEY 损坏：原串不覆盖、旧记录与原文均可导出")
 
 
 def test_weak_evidence(page, base: str) -> None:
@@ -643,12 +1000,26 @@ def main() -> int:
                 if not edge:
                     raise
                 browser = pw.chromium.launch(executable_path=edge, headless=True)
-            context = browser.new_context(viewport={"width": 1280, "height": 900})
+            context = browser.new_context(
+                viewport={"width": 1280, "height": 900}, accept_downloads=True
+            )
             page = context.new_page()
             try:
                 test_single_click_rows_and_hierarchy(page, base)
                 test_point_region_multi_and_export(page, base)
+                test_explicit_point_region_buttons(page, base)
+                test_class_tie_degrades(page, base)
+                test_text_exact_beats_substring(page, base)
                 test_version_restore_and_archive(page, fx, base)
+                test_archive_does_not_truncate(page, base)
+                quota_ctx = browser.new_context(
+                    viewport={"width": 1280, "height": 900}, accept_downloads=True
+                )
+                try:
+                    test_quota_failure_keeps_original(quota_ctx.new_page(), base)
+                finally:
+                    quota_ctx.close()
+                test_corrupt_archive_preserved(page, base)
                 test_weak_evidence(page, base)
                 test_unverified_and_old_target(page, base)
                 test_viewport_unchanged(page, base)
