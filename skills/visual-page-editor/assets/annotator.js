@@ -459,18 +459,9 @@
       return m;
     }
 
-    // 多候选：只有区域投票是独立且唯一的，才允许收敛到某一行
+    // 多候选：区域投票只能说明“这些候选落在哪一片”，不能替用户挑定一行。
+    // 文本/类名层只要自身有不止一个候选，就统一拒答；候选完整交给界面展示。
     if (self) {
-      var inMaj = (regionConfident && maj) ? self.pairs.filter(function (p) {
-        return LEXICON.files[p[0]] === maj;
-      }) : [];
-      if (regionConfident && inMaj.length === 1) {
-        var m2 = lexMeta(inMaj[0]);
-        m2.origin = 'lexicon';
-        m2.confidence = self.weak ? 'low' : (self.layer === 'class' ? 'medium' : 'high');
-        m2.why = self.label + ' 有 ' + self.pairs.length + ' 个候选，区域投票收敛到 ' + maj;
-        return m2;
-      }
       return { coord: null, origin: 'lexicon', confidence: 'ambiguous',
                own: true, hop: 0,
                why: self.label + ' 有 ' + self.pairs.length + ' 个候选，' + regionWhy
