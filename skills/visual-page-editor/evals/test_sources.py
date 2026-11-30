@@ -74,6 +74,12 @@ CLASS_SRC = """<div>alpha 只是说明文字</div>
 <div class="beta">beta 类</div>
 """
 
+NEW_RUNTIME = (
+    "window.__VPE_CAPABILITIES__ = window.__VPE_CAPABILITIES__ || {};\n"
+    "window.__VPE_CAPABILITIES__.multiCandidateAmbiguous = true;\n"
+    "window.__VPE_CAPABILITIES__.fullLexicon = true;\n"
+)
+
 
 def write_text(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -129,12 +135,14 @@ class SourcesTest(unittest.TestCase):
             self._idx = json.loads(out.read_text(encoding="utf-8"))
         return self._idx
 
-    def annotate(self, src, tag, sources):
+    def annotate(self, src, tag, sources, annotator=None):
         out = self.root / ("%s.annotate.html" % tag)
         cmd = [sys.executable, str(SCRIPTS / "make_annotator.py"),
                str(src), str(out)]
         for s in sources:
             cmd += ["--source", str(s)]
+        if annotator:
+            cmd += ["--annotator", str(annotator)]
         proc = subprocess.run(cmd, capture_output=True, text=True,
                               encoding="utf-8", errors="replace")
         self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
@@ -210,15 +218,19 @@ class SourcesTest(unittest.TestCase):
         js = self.root / "mixed-runtime.js"
         write_text(page, '<meta charset="utf-8">'
                         '<div data-src="mixed-runtime.js:1"></div>'
-                        '<div class="status-line">状态</div>')
-        write_text(tpl, '<div class="status-line">{{ status }}</div>')
+                        '<div id="known-popup" class="status-line">状态</div>')
+        write_text(tpl, '<div id="known-popup" class="status-line">{{ status }}</div>')
         write_text(js, 'el.className = "status-line";\n')
         html = self.annotate(page, "mixed-runtime", [tpl, js])
-        lex = inline_json(html, "__VPE_LEXICON__")
-        self.assertIsNotNone(lex)
-        self.assertEqual(set(lex["files"]),
+        full = inline_json(html, "__VPE_LEXICON_FULL__")
+        self.assertIsNotNone(full)
+        self.assertEqual(set(full["files"]),
                          {"mixed-runtime-tpl.html", "mixed-runtime.js"})
-        self.assertEqual(len(lex["lex"]["cls:status-line"]), 2)
+        self.assertEqual(len(full["lex"]["cls:status-line"]), 2)
+        safe = inline_json(html, "__VPE_LEXICON__")
+        self.assertIsNotNone(safe)
+        self.assertIn("id:known-popup", safe["lex"])
+        self.assertNotIn("cls:status-line", safe["lex"])
 
     def test_mixed_lexicon_does_not_create_false_unique(self):
         page = self.root / "mixed-all.html"
@@ -234,15 +246,52 @@ class SourcesTest(unittest.TestCase):
         write_text(js, "console.log('导出完成（共 3 条），请检查');\n"
                        "console.log('结算完成（共 5 条），请复核');\n")
         html = self.annotate(page, "mixed-all", [tpl, gen, js])
-        lex = inline_json(html, "__VPE_LEXICON__")
-        self.assertIsNotNone(lex)
-        self.assertEqual(set(lex["files"]),
+        full = inline_json(html, "__VPE_LEXICON_FULL__")
+        self.assertIsNotNone(full)
+        self.assertEqual(set(full["files"]),
                          {"mixed-tpl.html", "mixed-gen.py", "mixed-app.js"})
-        anchors = lex["lex"]
+        anchors = full["lex"]
         self.assertIn("str:导出完成（共 3 条），来自模板内联脚本", anchors)
         self.assertIn("str:导出完成（共 3 条），请检查", anchors)
         self.assertIn("str:结算完成（共 5 条），来自生成器", anchors)
         self.assertIn("str:结算完成（共 5 条），请复核", anchors)
+        # 未声明能力的运行时只拿唯一 id：文本锚点不进安全表，避免把模板文案当运行时弹窗。
+        safe = inline_json(html, "__VPE_LEXICON__")
+        self.assertIsNone(safe)
+
+    def test_runtime_without_capability_only_exposes_ids(self):
+        self.assertTrue(make_annotator.runtime_supports_multi_candidates(
+            "window.__VPE_CAPABILITIES__ = { multiCandidateAmbiguous: true };"))
+        page = self.root / "capability.html"
+        tpl = self.root / "capability-tpl.html"
+        write_text(page, '<meta charset="utf-8">'
+                        '<div id="runtime-root"></div>'
+                        '<div id="known-id">已知</div>'
+                        '<div class="badge-a">徽标</div>')
+        write_text(tpl, '<span id="known-id" class="badge-a">徽标</span>\n'
+                        '<span class="status-line">状态</span>\n')
+        old = self.annotate(page, "capability-old", [tpl])
+        safe = inline_json(old, "__VPE_LEXICON__")
+        self.assertIsNotNone(safe)
+        self.assertIn("id:known-id", safe["lex"])
+        self.assertFalse(any(k.startswith(("cls:", "str:")) for k in safe["lex"]))
+        full = inline_json(old, "__VPE_LEXICON_FULL__")
+        self.assertIn("cls:badge-a", full["lex"])
+
+        runtime = self.root / "new-runtime.js"
+        write_text(runtime, NEW_RUNTIME)
+        new = self.annotate(page, "capability-new", [tpl], annotator=runtime)
+        new_lex = inline_json(new, "__VPE_LEXICON__")
+        new_full = inline_json(new, "__VPE_LEXICON_FULL__")
+        self.assertIsNone(new_full)
+        self.assertIn("cls:badge-a", new_lex["lex"])
+
+        commented = self.root / "commented-runtime.js"
+        write_text(commented, "// multiCandidateAmbiguous: true\n"
+                              "window.__VPE_CAPABILITIES__ = { fullLexicon: true };\n")
+        old_again = self.annotate(page, "capability-commented", [tpl],
+                                  annotator=commented)
+        self.assertIsNotNone(inline_json(old_again, "__VPE_LEXICON_FULL__"))
 
     def test_class_strategy_requires_class_attr(self):
         page = self.root / "class-attr.html"
