@@ -115,6 +115,11 @@ class SourcesTest(unittest.TestCase):
         write_text(cls.class_src, CLASS_SRC)
         write_text(cls.page, PAGE)
         write_text(cls.mixed, MIXED)
+        cls.legacy_runtime = cls.root / "runtime-legacy.js"
+        cls.capable_runtime = cls.root / "runtime-capable.js"
+        write_text(cls.legacy_runtime,
+                   "// 旧运行时：未声明 __VPE_CAPABILITIES__\n")
+        write_text(cls.capable_runtime, NEW_RUNTIME)
         cls.sources = [cls.tpl_a, cls.tpl_b, cls.app_js]
         cls._idx = None
 
@@ -221,7 +226,8 @@ class SourcesTest(unittest.TestCase):
                         '<div id="known-popup" class="status-line">状态</div>')
         write_text(tpl, '<div id="known-popup" class="status-line">{{ status }}</div>')
         write_text(js, 'el.className = "status-line";\n')
-        html = self.annotate(page, "mixed-runtime", [tpl, js])
+        html = self.annotate(page, "mixed-runtime", [tpl, js],
+                             annotator=self.legacy_runtime)
         full = inline_json(html, "__VPE_LEXICON_FULL__")
         self.assertIsNotNone(full)
         self.assertEqual(set(full["files"]),
@@ -231,6 +237,16 @@ class SourcesTest(unittest.TestCase):
         self.assertIsNotNone(safe)
         self.assertIn("id:known-popup", safe["lex"])
         self.assertNotIn("cls:status-line", safe["lex"])
+
+        capable = self.annotate(page, "mixed-runtime-capable", [tpl, js],
+                                annotator=self.capable_runtime)
+        self.assertIsNone(inline_json(capable, "__VPE_LEXICON_FULL__"))
+        merged = inline_json(capable, "__VPE_LEXICON__")
+        self.assertIsNotNone(merged)
+        self.assertEqual(set(merged["files"]),
+                         {"mixed-runtime-tpl.html", "mixed-runtime.js"})
+        self.assertIn("id:known-popup", merged["lex"])
+        self.assertEqual(len(merged["lex"]["cls:status-line"]), 2)
 
     def test_mixed_lexicon_does_not_create_false_unique(self):
         page = self.root / "mixed-all.html"
@@ -245,7 +261,8 @@ class SourcesTest(unittest.TestCase):
         write_text(gen, "msg2 = '结算完成（共 5 条），来自生成器'\n")
         write_text(js, "console.log('导出完成（共 3 条），请检查');\n"
                        "console.log('结算完成（共 5 条），请复核');\n")
-        html = self.annotate(page, "mixed-all", [tpl, gen, js])
+        html = self.annotate(page, "mixed-all", [tpl, gen, js],
+                             annotator=self.legacy_runtime)
         full = inline_json(html, "__VPE_LEXICON_FULL__")
         self.assertIsNotNone(full)
         self.assertEqual(set(full["files"]),
@@ -259,6 +276,18 @@ class SourcesTest(unittest.TestCase):
         safe = inline_json(html, "__VPE_LEXICON__")
         self.assertIsNone(safe)
 
+        capable = self.annotate(page, "mixed-all-capable", [tpl, gen, js],
+                                annotator=self.capable_runtime)
+        self.assertIsNone(inline_json(capable, "__VPE_LEXICON_FULL__"))
+        merged = inline_json(capable, "__VPE_LEXICON__")
+        self.assertIsNotNone(merged)
+        self.assertEqual(set(merged["files"]),
+                         {"mixed-tpl.html", "mixed-gen.py", "mixed-app.js"})
+        # 四处互不相同的文案各自唯一，跨来源合并后不产生多候选或假唯一。
+        for anchor in anchors:
+            self.assertEqual(len(merged["lex"][anchor]), 1, anchor)
+        self.assertEqual(set(merged["lex"]), set(anchors))
+
     def test_runtime_without_capability_only_exposes_ids(self):
         self.assertTrue(make_annotator.runtime_supports_multi_candidates(
             "window.__VPE_CAPABILITIES__ = { multiCandidateAmbiguous: true };"))
@@ -270,7 +299,8 @@ class SourcesTest(unittest.TestCase):
                         '<div class="badge-a">徽标</div>')
         write_text(tpl, '<span id="known-id" class="badge-a">徽标</span>\n'
                         '<span class="status-line">状态</span>\n')
-        old = self.annotate(page, "capability-old", [tpl])
+        old = self.annotate(page, "capability-old", [tpl],
+                            annotator=self.legacy_runtime)
         safe = inline_json(old, "__VPE_LEXICON__")
         self.assertIsNotNone(safe)
         self.assertIn("id:known-id", safe["lex"])
