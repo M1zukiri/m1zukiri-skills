@@ -176,6 +176,27 @@ window.__VPE_LEXICON__ = {
 </body></html>"""
         write(root / "tie/tie.html", tie)
 
+        multi = """<!doctype html>
+<html><head><meta charset="utf-8"><title>multi candidate fixture</title>
+<script>
+window.__VPE_PAGE__ = { path: '/multi/multi.html', sha256: 'd' + '0'.repeat(63), bytes: 512, title: 'multi candidate fixture' };
+window.__VPE_LEXICON__ = {
+  v: 1,
+  files: { '0': 'src/app.js', '1': 'src/tpl_a/card.html', '2': 'src/tpl_b/card.html' },
+  lines: { 'src/app.js:7': "const dup = 'DupItem';", 'src/tpl_a/card.html:4': '<div>DupItem</div>', 'src/tpl_b/card.html:6': '<p>DupItem</p>' },
+  lex: {
+    'id:vote-a': [[0, 1]],
+    'id:vote-b': [[0, 2]],
+    'str:DupItem': [[0, 7], [1, 4], [2, 6]]
+  }
+};
+</script></head><body>
+<div id="mwrap"><div id="vote-a">A</div><div id="vote-b">B</div><div id="dup3">DupItem</div></div>
+<div style="height:800px"></div>
+<script src="/annotator.js"></script>
+</body></html>"""
+        write(root / "multi/multi.html", multi)
+
         text = """<!doctype html>
 <html><head><meta charset="utf-8"><title>text exact fixture</title>
 <script>
@@ -612,6 +633,22 @@ def test_class_tie_degrades(page, base: str) -> None:
     print("PASS 类名平票降级为候选")
 
 
+def test_multi_candidate_region_cannot_pick(page, base: str) -> None:
+    reset(page, base + "/multi/multi.html")
+    enter(page)
+    box = page.locator("#dup3").bounding_box()
+    page.mouse.click(box["x"] + 10, box["y"] + box["height"] - 2)
+    page.wait_for_timeout(160)
+    src = state(page)["selected"][0]["src"]
+    assert src["coord"] is None, src
+    assert src["confidence"] == "ambiguous", src
+    coords = {c["file"] + ":" + str(c["line"]) for c in src["candidates"]}
+    assert coords == {
+        "src/app.js:7", "src/tpl_a/card.html:4", "src/tpl_b/card.html:6"
+    }, src["candidates"]
+    print("PASS 多候选不靠区域投票挑行")
+
+
 def test_text_exact_beats_substring(page, base: str) -> None:
     reset(page, base + "/text/text.html")
     enter(page)
@@ -1009,6 +1046,7 @@ def main() -> int:
                 test_point_region_multi_and_export(page, base)
                 test_explicit_point_region_buttons(page, base)
                 test_class_tie_degrades(page, base)
+                test_multi_candidate_region_cannot_pick(page, base)
                 test_text_exact_beats_substring(page, base)
                 test_version_restore_and_archive(page, fx, base)
                 test_archive_does_not_truncate(page, base)
