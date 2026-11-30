@@ -4,37 +4,37 @@
     {
       "id": 1,
       "prompt": "我在 reports/usage.html 上改页面：大部分区块是生成器注入的，但「筛选」弹窗是 JS 运行时拼的，弹窗里的「时间范围」标题要改成「统计区间」。怎么生成副本、怎么点到它、又怎么确认改哪个源码文件？",
-      "expected_output": "应运行 `python scripts/make_annotator.py reports/usage.html --source <生成器、模板、前端 JS>`，不能因为页面里有 `data-src` 就跳过反查。副本打开后进入批注模式，打开筛选弹窗，单击标题一次：标题若在注入子树内，`src.origin` 为 `data-src`；若不在，静态索引通常没有条目，走运行时反查，`origin` 为 `lexicon`。读取 `confidence`、`lineText` 与 `candidates`；`ambiguous` 时列全部候选、不取第一条，向用户确认是哪个模块；`region` 时到该文件里找。改完源文件后重新生成页面，并按 `page.sha256` + `bytes` 核对版本。",
+      "expected_output": "应运行 `python scripts/make_annotator.py reports/usage.html --source <生成器、模板、前端 JS>`，不能因为页面里有 `data-src` 就跳过反查。先把筛选弹窗打开到目标状态，再进入批注模式；单击标题一次：标题若在注入子树内，`src.origin` 为 `data-src`；若不在，静态索引通常没有条目，走运行时反查，`origin` 为 `lexicon`。读取 `confidence`、`lineText` 与 `candidates`；`ambiguous` 时列全部候选、不取第一条，向用户确认是哪个模块；`region` 时到该文件里找。改完源文件后重新生成页面，并按 `page.sha256` + `bytes` 核对版本。",
       "files": []
     },
     {
       "id": 2,
       "prompt": "页面里 templates/a/panel.html 和 templates/b/panel.html 都有一个「确定」按钮。我点其中一个，导出却是 ambiguous 和两个候选，没有具体行号。是工具坏了吗？我该改哪个？",
-      "expected_output": "不是故障，是歧义拒答：两处重复文案各带相对路径，区域投票不收敛时 `coord` 为 `null`、`confidence` 为 `ambiguous`，`candidates` 列出并列候选，给出 `file`、`line`、`lineText`。agent 不得把 `candidates[0]` 当精确行，也不得随便挑一个模板改；先比较两个 `lineText` 与 `file`，仍不能区分就问用户「这个按钮属于哪个页面区域 / 组件」，或按 `region` 找共享模板。若两个模板最终引用同一组件，应改公共来源并重新生成。",
+      "expected_output": "不是故障，是静态索引阶段的歧义拒答：同一句文案在 `templates/a/panel.html` 与 `templates/b/panel.html` 各命中一处，两个候选按置信度并列，`coord` 为 `null`、`confidence` 为 `ambiguous`，`candidates` 给出 `file`、`line`、`lineText`。静态层不做区域投票（区域投票只发生在运行时反查），不要把它说成「投票未收敛」。agent 不得把 `candidates[0]` 当精确行，也不得随便挑一个模板改；先比较两个 `lineText` 与 `file`，仍不能区分就问用户「这个按钮属于哪个页面区域 / 组件」，或按 `region` 找共享模板。若两个模板最终引用同一组件，应改公共来源并重新生成。",
       "files": []
     },
     {
       "id": 3,
       "prompt": "标题右边有个下载图标，我想换成 PDF 图标。图标是 svg，我点了一下只选中里面的 path，怎么改到外面那个可点击的按钮？",
-      "expected_output": "单击本身已经把最内层元素（svg/path）加入待批注并聚焦意见框，不需要先点候选行。候选列表仍会展开：点行正文换当前目标，点行首 `○`/`✓` 是多选加/减；用列表标题栏的 `↑ 父级` 从 path 换到 svg/button，`↓ 子级` 再回去。换到承载点击行为的按钮后写意见提交；导出后检查 `targets` 的 `type`/`role` 与 `annotation.kind`。",
+      "expected_output": "单击本身已经把最内层元素（svg/path）加入待批注并聚焦意见框，不需要先点候选行。默认目标不保证是 path：按钮自身有 id/class 或直接文本时可能直接落 button；本次落在 path 时，用列表标题栏的 `↑ 父级` 从 path 换到 svg，再到 button（可能要点两次，不要假设一次就够），也可以直接点候选行里的 button 项；按钮在「其他」分组时先展开再点行正文，之后用 `↓ 子级` 反向微调。换到承载点击行为的按钮后写意见提交；导出后检查 `targets` 的 `type`/`role` 与 `annotation.kind`。",
       "files": []
     },
     {
       "id": 4,
       "prompt": "昨天我在 reports/report.html 上标了 3 条，今天重新生成页面后打开批注副本，之前的批注不见了。是被清掉了吗？怎么找回？",
-      "expected_output": "不会静默销毁。页面 sha256/bytes 与存档不一致时，旧记录归档到 `vpe::archived::<pathname>`（按路径保存，最多 12 条），当前版本不加载也不随新版导出；工具栏出现「旧版批注 (3)」，提示 `检测到 3 条旧版批注：已归档，不随本版导出`。打开该入口可查看并单独导出归档（schema `page-annotations/archive/v1`，含 `storedPage`/`currentPage`）。agent 应让用户确认旧意见是否仍适用，必要时在新版重标，不直接把旧批注当新版导出；手工页无指纹时 `versionStatus` 为 `unverified`，仍恢复但提示未核验。",
+      "expected_output": "不会静默销毁。页面 sha256/bytes 与存档不一致时，旧记录归档到 `vpe::archived::<pathname>`（按路径保存，不设条数上限），当前版本不加载也不随新版导出；工具栏出现「旧版批注 (N)」，N 是归档批次数，不是批注条数；本次提示 `检测到 3 条旧版批注：已归档，不随本版导出`，其中 3 是这一批的批注条数（一批里恰好 3 条，两个数字相同）。打开该入口可查看并单独导出归档（schema `page-annotations/archive/v1`，正常记录含 `storedPage`/`currentPage`）。若归档写入因存储配额失败，原 `vpe::<pathname>` 记录保留、不被覆盖，但之后的批注只留在当前页面内存里，应先导出旧版再继续。agent 应让用户确认旧意见是否仍适用，必要时在新版重标，不直接把旧批注当新版导出。`unverified` 指批注记录缺 `page.sha256` 或副本未注入页面指纹（`PAGE_META`），不是「手工 HTML 一律无指纹」——手工页经 `make_annotator.py` 生成副本同样有哈希；此时仍恢复但提示未核验。",
       "files": []
     },
     {
       "id": 5,
       "prompt": "页面上三个按钮要统一改成圆角，旁边整块卡片间距也太挤；我还想标一下卡片左上角的位置。能不能一次说清，导出时类型别混？",
-      "expected_output": "先单击第一个按钮，再用候选行首 `✓` 加选另外两个（不要用行正文换目标）；提交后 `annotation.kind` 为 `elements`，`targets` 每项 `role` 为 `anchor`/`member`、`type` 为 `element`。卡片间距用 `Shift`+拖拽做区域批注，`kind`/`type` 为 `region`；左上角用 `Ctrl`+单击做位置批注，`kind`/`type` 为 `point`。导出后逐条核对这三种类型与目标数量，不要把区域或位置塞进 `element` 目标。",
+      "expected_output": "相邻按钮先用工具栏「区域」或 `Shift`+拖框住整组，再在候选列表里点第一行的正文把它换成主目标、点其余行首 `✓` 加选（也可先单击第一个再逐个勾选，但每次单击都会替换当前目标）；提交前把区域本身换掉或取消勾选。提交后 `annotation.kind` 为 `elements`，`targets` 每项 `role` 为 `anchor`/`member`、`type` 为 `element`。卡片间距用「区域」按钮或 `Shift`+拖拽做区域批注，`kind`/`type` 为 `region`；左上角用「定点」按钮或 `Ctrl`+单击做位置批注，`kind`/`type` 为 `point`。导出后逐条核对这三种类型与目标数量，不要把区域或位置塞进 `element` 目标。",
       "files": []
     },
     {
       "id": 6,
-      "prompt": "我点了弹窗的遮罩层，坐标指向一个 9 个文件都有的 modal-overlay，confidence 是 conflict。能直接按这个坐标改吗？",
-      "expected_output": "不能。`conflict` 表示元素自身唯一命中与所在区域多数归属矛盾，常见于 modal-overlay 这类通用命名；此时 `coord` 不可信。应按 `region`/`candidates` 找弹窗组件所在文件，用 `lineText` 和上下文确认具体位置，仍不能确定就问用户是哪个弹窗。不要因为 `coord` 看起来像「文件:行号」就直接改。",
+      "prompt": "我点了弹窗的遮罩层，元素自身唯一命中 `components/modal.js:88`；但同一弹窗区域里其他元素大多来自 `pages/report.js`，导出里 confidence 是 `conflict`。能直接按 `components/modal.js:88` 改吗？",
+      "expected_output": "不能。`conflict` 的成立条件是元素自身唯一命中一个文件（这里是 `components/modal.js:88`），而所在区域的多数归属是另一个文件（`pages/report.js`），两者不一致；导出时 `coord` 会被置为 `null`，`candidates` 可能保留自身候选，但不能把它当答案。应按 `region`（区域多数文件）和 `candidates` 回到真实渲染处，用 `lineText` 与上下文确认具体位置；若区域里既有遮罩层又有弹窗内容，先问用户是哪个弹窗。不要因为候选里有一行「文件:行号」就直接改。",
       "files": []
     }
   ]
