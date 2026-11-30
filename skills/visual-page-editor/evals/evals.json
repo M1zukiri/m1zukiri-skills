@@ -28,7 +28,7 @@
     {
       "id": 5,
       "prompt": "页面上三个按钮要统一改成圆角，旁边整块卡片间距也太挤；我还想标一下卡片左上角的位置。能不能一次说清，导出时类型别混？",
-      "expected_output": "相邻按钮先用工具栏「区域」或 `Shift`+拖框住整组，再在候选列表里点第一行的正文把它换成主目标、点其余行首 `✓` 加选；提交前把区域本身换掉或取消勾选。提交后 `annotation.kind` 为 `elements`，`targets` 每项 `role` 为 `anchor`/`member`、`type` 为 `element`。卡片间距用「区域」按钮或 `Shift`+拖拽做区域批注，`kind`/`type` 为 `region`；左上角用「定点」按钮或 `Ctrl`+单击做位置批注，`kind`/`type` 为 `point`。导出后逐条核对这三种类型与目标数量，不要把区域或位置塞进 `element` 目标。",
+      "expected_output": "相邻按钮先用工具栏「区域」或 `Shift`+拖框住整组；框选后候选列表最上方是 region 行，不要点它。点第一个按钮元素行的正文把它换成主目标（`role: \"anchor\"`），再点其余两个按钮行的行首 `✓` 加选（`role: \"member\"`）；提交前把 region 取消勾选，确认三个 `targets` 都是 `type: \"element\"`。提交后 `annotation.kind` 为 `elements`。卡片间距用「区域」按钮或 `Shift`+拖拽做区域批注，`kind`/`type` 为 `region`；左上角用「定点」按钮或 `Ctrl`+单击做位置批注，`kind`/`type` 为 `point`。导出后逐条核对这三种类型与目标数量，不要把区域或位置塞进 `element` 目标。",
       "files": []
     },
     {
