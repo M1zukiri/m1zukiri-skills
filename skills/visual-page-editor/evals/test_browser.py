@@ -1,0 +1,669 @@
+#!/usr/bin/env python3
+"""真实浏览器回归：visual-page-editor 批注运行时。
+
+只依赖标准库与已安装的 Playwright；浏览器优先使用系统 Edge（不下载驱动）。
+所有 fixture 都写临时目录，不进入仓库。
+运行：python skills/visual-page-editor/evals/test_browser.py
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+try:
+    from playwright.sync_api import Error as PlaywrightError
+    from playwright.sync_api import sync_playwright
+except Exception:  # pragma: no cover - 环境缺 Playwright 时给出可读信息
+    print("需要 Playwright Python 包：python -m pip show playwright", file=sys.stderr)
+    raise SystemExit(2)
+
+HERE = Path(__file__).resolve().parent
+SKILL = HERE.parent
+MAKE = SKILL / "scripts" / "make_annotator.py"
+ASSET = SKILL / "assets" / "annotator.js"
+EDGE_CANDIDATES = [
+    Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
+    Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"),
+]
+
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+
+def find_edge() -> str:
+    for path in EDGE_CANDIDATES:
+        if path.is_file():
+            return str(path)
+    return ""
+
+
+def run_make(src: Path, out: Path, *extra: str) -> subprocess.CompletedProcess:
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")
+    proc = subprocess.run(
+        [sys.executable, str(MAKE), str(src), str(out), *extra],
+        cwd=str(SKILL),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+    )
+    if proc.returncode != 0:
+        raise AssertionError(
+            "make_annotator 失败：\nstdout:\n%s\nstderr:\n%s" % (proc.stdout, proc.stderr)
+        )
+    return proc
+
+
+def write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+class QuietHandler(SimpleHTTPRequestHandler):
+    def log_message(self, *args):  # noqa: D401 - 静音访问日志
+        pass
+
+
+class Fixtures:
+    def __init__(self, root: Path):
+        self.root = root
+        shutil.copyfile(ASSET, root / "annotator.js")
+        self.main_html = """<!doctype html>
+<html><head><meta charset="utf-8"><title>VPE browser fixture</title>
+<style>
+body{font-family:sans-serif;margin:24px}
+#wrap{padding:12px;border:1px solid #ddd;width:380px}
+.card{padding:24px;border:1px solid #ccc;margin:8px 0}
+</style></head><body>
+<h1 id="title" data-src="src/app.js:1">VPE fixture</h1>
+<section id="wrap" data-src="src/app.js:2">
+  <div id="card1" class="card" data-src="src/app.js:3"><span id="alpha" data-src="src/app.js:6">Alpha</span><p id="sub">Sub note</p> card</div>
+  <div id="card2" class="card" data-src="src/app.js:4">Beta card</div>
+</section>
+<canvas id="cv" width="120" height="40" data-src="src/app.js:5"></canvas>
+<div style="height:1600px"></div>
+<script>
+var c = document.getElementById('cv');
+var g = c.getContext('2d');
+g.fillStyle = '#0a0';
+g.fillRect(0, 0, 80, 40);
+</script>
+</body></html>"""
+        write(root / "main/src/app.js", "\n".join([
+            "export function alpha() { return 'Alpha'; }",
+            "export function beta() { return 'Beta'; }",
+            "export const cardOne = 'Alpha card';",
+            "export const cardTwo = 'Beta card';",
+            "export const canvasLabel = 'canvas';",
+            "export const badge = 'Alpha';",
+        ]) + "\n")
+        write(root / "main/fixture.html", self.main_html)
+        run_make(root / "main/fixture.html", root / "main/page.html")
+
+        write(root / "ver/src/app.js", "export const title = 'version fixture';\n")
+        self.ver_sources = []
+        for tag, note in [
+            ("v1", "Version one card, stable bytes"),
+            ("v2", "Version two card, changed bytes and longer text"),
+            ("v3", "Version three card, changed again for the archive chain"),
+        ]:
+            html = """<!doctype html>
+<html><head><meta charset="utf-8"><title>%s</title></head><body>
+<h1 id="title" data-src="src/app.js:1">%s title</h1>
+<div id="card1" data-src="src/app.js:1">%s</div>
+<div style="height:1200px"></div>
+</body></html>""" % (tag, tag, note)
+            src = root / ("ver/%s.html" % tag)
+            write(src, html)
+            self.ver_sources.append(src)
+        run_make(self.ver_sources[0], root / "ver/page.html")
+
+        weak = """<!doctype html>
+<html><head><meta charset="utf-8"><title>weak evidence fixture</title>
+<script>
+window.__VPE_PAGE__ = { path: '/weak/weak.html', sha256: 'a' + '0'.repeat(63), bytes: 512, title: 'weak evidence fixture' };
+window.__VPE_INDEX__ = {
+  '#amb': {
+    coord: null,
+    confidence: 'ambiguous',
+    why: 'two files share the same markup',
+    kind: 'logic',
+    line_text: null,
+    candidates: [
+      { coord: 'src/a.js:10', file: 'src/a.js', line: 10, line_text: 'export const x = 1;', kind: 'literal', confidence: 'medium', why: 'duplicated literal' },
+      { coord: 'src/b.js:20', file: 'src/b.js', line: 20, line_text: 'export const x = 1;', kind: 'literal', confidence: 'medium', why: 'duplicated literal' }
+    ]
+  },
+  '#weak': {
+    coord: 'src/a.js:10',
+    confidence: 'medium',
+    why: 'only a class anchor matched',
+    kind: 'logic',
+    line_text: 'export const x = 1;'
+  }
+};
+</script></head><body>
+<div id="amb">Ambiguous card</div>
+<div id="weak" class="weakcard">Weak card</div>
+<div style="height:800px"></div>
+<script src="/annotator.js"></script>
+</body></html>"""
+        write(root / "weak/weak.html", weak)
+
+
+def serve(root: Path) -> ThreadingHTTPServer:
+    handler = partial(QuietHandler, directory=str(root))
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    return httpd
+
+
+def reset(page, url: str) -> None:
+    page.goto(url)
+    page.evaluate("localStorage.clear();")
+    page.goto(url)
+    page.wait_for_timeout(80)
+
+
+def enter(page) -> None:
+    page.evaluate("__VPE__.enter();")
+    page.wait_for_timeout(220)
+
+
+def exit_mode(page) -> None:
+    page.evaluate("__VPE__.exit();")
+    page.wait_for_timeout(120)
+
+
+def state(page) -> dict:
+    return page.evaluate(
+        """() => {
+          const s = window.__VPE__.state;
+          const host = document.getElementById('__vpe_host');
+          function pack(x) {
+            return {
+              id: x.d ? (x.d.idAttr || null) : null,
+              tag: x.d ? x.d.tag : null,
+              kind: x.kind || null,
+              src: x.d ? (x.d.src || null) : null,
+              anchor: x.anchor || null
+            };
+          }
+          return {
+            active: !!s.active,
+            annotations: s.annotations.map(function (a) {
+              return { comment: a.comment, kind: a.kind, targets: a.targets, time: a.time };
+            }),
+            selected: s.selected.map(pack),
+            archived: (s.archived || []).map(function (a) {
+              return {
+                savedAt: a.savedAt,
+                storedSha: a.storedPage ? a.storedPage.sha256 : null,
+                currentSha: a.currentPage ? a.currentPage.sha256 : null,
+                comments: (a.annotations || []).map(function (x) { return x.comment; })
+              };
+            }),
+            versionStatus: s.versionStatus,
+            list: !!(host && host.shadowRoot && host.shadowRoot.querySelector('.list')),
+            archivePanel: !!(host && host.shadowRoot && host.shadowRoot.querySelector('.panel'))
+          };
+        }"""
+    )
+
+
+def focus_tag(page):
+    return page.evaluate(
+        """() => {
+          const h = document.getElementById('__vpe_host');
+          const a = h && h.shadowRoot && h.shadowRoot.activeElement;
+          return a ? a.tagName : null;
+        }"""
+    )
+
+
+def center(page, selector: str) -> dict:
+    box = page.locator(selector).bounding_box()
+    if not box:
+        raise AssertionError("找不到可见元素：" + selector)
+    return {"x": box["x"] + box["width"] / 2, "y": box["y"] + box["height"] / 2}
+
+
+def click_center(page, selector: str, modifiers=None) -> None:
+    pt = center(page, selector)
+    if modifiers:
+        for key in modifiers:
+            page.keyboard.down(key)
+    page.mouse.click(pt["x"], pt["y"])
+    if modifiers:
+        for key in reversed(modifiers):
+            page.keyboard.up(key)
+    page.wait_for_timeout(140)
+
+
+def row_index(page, element_id: str) -> int:
+    return page.evaluate(
+        """(id) => {
+          const s = window.__VPE__.state;
+          return (s.listItems || []).findIndex(function (it) {
+            return it && it.d && it.d.idAttr === id;
+          });
+        }""",
+        element_id,
+    )
+
+
+def row_center(page, element_id: str):
+    return page.evaluate(
+        """(id) => {
+          const sr = document.getElementById('__vpe_host').shadowRoot;
+          const s = window.__VPE__.state;
+          const idx = (s.listItems || []).findIndex(function (it) {
+            return it && it.d && it.d.idAttr === id;
+          });
+          const rows = Array.from(sr.querySelectorAll('.list .row'));
+          if (idx < 0 || idx >= rows.length) { return null; }
+          const b = rows[idx].getBoundingClientRect();
+          return { x: b.left + b.width * 0.6, y: b.top + b.height / 2 };
+        }""",
+        element_id,
+    )
+
+
+def click_row(page, element_id: str) -> None:
+    pt = row_center(page, element_id)
+    if not pt:
+        raise AssertionError("列表中没有行：" + element_id)
+    page.mouse.click(pt["x"], pt["y"])
+    page.wait_for_timeout(140)
+
+
+def click_checkbox(page, element_id: str) -> None:
+    ok = page.evaluate(
+        """(id) => {
+          const sr = document.getElementById('__vpe_host').shadowRoot;
+          const s = window.__VPE__.state;
+          const idx = (s.listItems || []).findIndex(function (it) {
+            return it && it.d && it.d.idAttr === id;
+          });
+          const rows = Array.from(sr.querySelectorAll('.list .row'));
+          if (idx < 0 || idx >= rows.length) { return false; }
+          const ck = rows[idx].querySelector('.ck');
+          if (!ck) { return false; }
+          ck.click();
+          return true;
+        }""",
+        element_id,
+    )
+    if not ok:
+        raise AssertionError("没有勾选框：" + element_id)
+    page.wait_for_timeout(120)
+
+
+def click_list_button(page, text: str) -> bool:
+    return page.evaluate(
+        """(text) => {
+          const sr = document.getElementById('__vpe_host').shadowRoot;
+          const b = Array.from(sr.querySelectorAll('.list .hd button')).find(function (x) {
+            return x.textContent.indexOf(text) >= 0;
+          });
+          if (!b) { return false; }
+          b.click();
+          return true;
+        }""",
+        text,
+    )
+
+
+def export_data(page) -> dict:
+    return json.loads(page.evaluate("__VPE__.exportText();"))
+
+
+def archive_badge(page) -> dict:
+    return page.evaluate(
+        """() => {
+          const sr = document.getElementById('__vpe_host').shadowRoot;
+          const b = sr.querySelector('.bar button[title]') || null;
+          const btns = Array.from(sr.querySelectorAll('.bar button')).map(function (x) {
+            return { text: x.textContent.trim(), display: getComputedStyle(x).display };
+          });
+          return { buttons: btns, archiveText: b ? b.textContent.trim() : null };
+        }"""
+    )
+
+
+def test_single_click_rows_and_hierarchy(page, base: str) -> None:
+    reset(page, base + "/main/page.html")
+    enter(page)
+    assert state(page)["active"] is True
+
+    click_center(page, "#alpha")
+    s = state(page)
+    assert len(s["selected"]) == 1, s
+    assert s["selected"][0]["id"] == "alpha", s["selected"]
+    assert s["selected"][0]["kind"] == "element", s["selected"]
+    assert s["list"] is True, "单击后候选列表应保持打开"
+    assert focus_tag(page) == "TEXTAREA", "单击后意见框应聚焦"
+
+    click_row(page, "card1")
+    s = state(page)
+    assert len(s["selected"]) == 1 and s["selected"][0]["id"] == "card1", s["selected"]
+
+    click_checkbox(page, "alpha")
+    s = state(page)
+    assert len(s["selected"]) == 2, s["selected"]
+    assert s["selected"][0]["id"] == "card1", "勾选不得改变当前 anchor"
+    assert s["selected"][1]["id"] == "alpha"
+    assert s["selected"][1]["src"]["coord"] == "src/app.js:6", s["selected"][1]["src"]
+
+    exit_mode(page)
+    enter(page)
+    click_center(page, "#alpha")
+    assert click_list_button(page, "父级"), "缺少父级按钮"
+    assert state(page)["selected"][0]["id"] == "card1"
+    assert click_list_button(page, "子级"), "缺少子级按钮"
+    assert state(page)["selected"][0]["id"] == "alpha"
+
+    exit_mode(page)
+    enter(page)
+    click_center(page, "#sub")
+    src = state(page)["selected"][0]["src"]
+    assert src["confidence"] == "inherited" and src["coord"] == "src/app.js:3", src
+    assert src["weak"] is True and src["degraded"] is True, src
+    print("PASS 单击聚焦 / 行替换 / 勾选多选 / 层级切换 / 继承坐标降级")
+
+
+def test_point_region_multi_and_export(page, base: str) -> None:
+    reset(page, base + "/main/page.html")
+    enter(page)
+
+    click_center(page, "#card2", modifiers=["Control"])
+    s = state(page)
+    assert len(s["selected"]) == 1 and s["selected"][0]["kind"] == "point", s["selected"]
+    assert s["list"] is False, "显式定点不应被自动展开的候选覆盖"
+    assert focus_tag(page) == "TEXTAREA"
+    page.evaluate("__VPE__.commit('point-note', 'question');")
+    page.wait_for_timeout(80)
+
+    b1 = page.locator("#card1").bounding_box()
+    b2 = page.locator("#card2").bounding_box()
+    x1, y1 = b1["x"] - 6, b1["y"] - 6
+    x2, y2 = b2["x"] + b2["width"] + 6, b2["y"] + b2["height"] + 6
+    page.keyboard.down("Shift")
+    page.mouse.move(x1, y1)
+    page.mouse.down()
+    page.mouse.move(x2, y2, steps=6)
+    page.mouse.up()
+    page.keyboard.up("Shift")
+    page.wait_for_timeout(180)
+    s = state(page)
+    assert len(s["selected"]) == 1 and s["selected"][0]["kind"] == "region", s["selected"]
+    assert s["selected"][0]["anchor"] and s["selected"][0]["anchor"]["rect"]["w"] > 0
+    assert s["list"] is True
+    page.evaluate("__VPE__.commit('region-note', 'change-style');")
+    page.wait_for_timeout(80)
+
+    exit_mode(page)
+    enter(page)
+    click_center(page, "#alpha")
+    click_checkbox(page, "card1")
+    assert len(state(page)["selected"]) == 2
+    page.evaluate("__VPE__.commit('multi-note', 'change-text');")
+    page.wait_for_timeout(80)
+
+    data = export_data(page)
+    anns = data["annotations"]
+    assert [a["kind"] for a in anns] == ["point", "region", "elements"], [a["kind"] for a in anns]
+    point, region, multi = anns
+    assert point["targets"][0]["type"] == "point"
+    assert point["targets"][0]["kind"] == "point"
+    assert point["anchor"]["mode"] == "point"
+    assert point["targets"][0]["src"]["origin"] == "data-src"
+    assert point["targets"][0]["src"]["coord"] == "src/app.js:4"
+    assert region["targets"][0]["type"] == "region"
+    assert region["anchor"]["mode"] == "region"
+    assert region["targets"][0]["src"] is None
+    assert multi["targets"][0]["type"] == "element"
+    assert [t["type"] for t in multi["targets"]] == ["element", "element"]
+    assert len(multi["targets"]) == 2
+    print("PASS 定点 / 区域 / 多目标导出")
+
+
+def test_version_restore_and_archive(page, fx: Fixtures, base: str) -> None:
+    reset(page, base + "/ver/page.html")
+    enter(page)
+    click_center(page, "#card1")
+    page.evaluate("__VPE__.commit('v1-note', 'question');")
+    page.wait_for_timeout(80)
+
+    page.reload()
+    page.wait_for_timeout(150)
+    s = state(page)
+    assert len(s["annotations"]) == 1 and s["annotations"][0]["comment"] == "v1-note", s
+    assert s["versionStatus"] == "match" and len(s["archived"]) == 0, s
+
+    for idx, expected_archived, expected_comments in [
+        (1, 1, {"v1-note"}),
+        (2, 2, {"v1-note", "v2-note"}),
+    ]:
+        run_make(fx.ver_sources[idx], fx.root / "ver/page.html")
+        page.reload()
+        page.wait_for_timeout(180)
+        s = state(page)
+        assert len(s["annotations"]) == 0, "换版不得恢复旧批注：" + repr(s["annotations"])
+        assert len(s["archived"]) == expected_archived, s["archived"]
+        assert s["versionStatus"] == "mismatch", s["versionStatus"]
+        archived_comments = {c for a in s["archived"] for c in a["comments"]}
+        assert expected_comments.issubset(archived_comments), archived_comments
+        assert s["annotations"] == [] or all(a["comment"] != "v1-note" for a in s["annotations"])
+        enter(page)
+        badge = archive_badge(page)
+        assert any("旧版批注 (%d)" % expected_archived in b["text"] for b in badge["buttons"]), badge
+        data = export_data(page)
+        assert data["page"]["versionStatus"] == "mismatch"
+        assert data["page"]["archivedCount"] == expected_archived
+
+        if idx == 1:
+            page.reload()
+            page.wait_for_timeout(120)
+            again = state(page)
+            assert len(again["archived"]) == 1, "刷新不得重复归档"
+            enter(page)
+            click_center(page, "#card1")
+            page.evaluate("__VPE__.commit('v2-note', 'change-text');")
+            page.wait_for_timeout(80)
+            page.reload()
+            page.wait_for_timeout(150)
+            s2 = state(page)
+            assert len(s2["annotations"]) == 1 and s2["annotations"][0]["comment"] == "v2-note", s2
+            assert len(s2["archived"]) == 1 and s2["versionStatus"] == "match", s2
+
+    with page.expect_download() as dl:
+        page.evaluate("__VPE__.exportArchived();")
+    archived_payload = json.loads(Path(dl.value.path()).read_text(encoding="utf-8"))
+    assert archived_payload["schema"] == "page-annotations/archive/v1"
+    assert len(archived_payload["records"]) == 2
+    shas = {r["storedPage"]["sha256"] for r in archived_payload["records"]}
+    assert len(shas) == 2, shas
+    print("PASS 同版恢复 / 换版归档 / v1→v2→v3 / 刷新不重复")
+
+
+def test_weak_evidence(page, base: str) -> None:
+    reset(page, base + "/weak/weak.html")
+    enter(page)
+
+    click_center(page, "#amb")
+    s = state(page)
+    src = s["selected"][0]["src"]
+    assert src["confidence"] == "ambiguous" and src["coord"] is None, src
+    assert src["weak"] is True and src["degraded"] is True, src
+    assert len(src["candidates"]) == 2, src["candidates"]
+    assert src["origin"] == "index"
+    badge = page.evaluate(
+        """() => {
+          const sr = document.getElementById('__vpe_host').shadowRoot;
+          const b = sr.querySelector('.panel .srcw') || sr.querySelector('.panel .srcb');
+          return b ? b.textContent.trim() : null;
+        }"""
+    )
+    assert badge == "候选 2", badge
+    page.evaluate("__VPE__.commit('amb-note', 'question');")
+    page.wait_for_timeout(80)
+
+    exit_mode(page)
+    enter(page)
+    wbox = page.locator("#weak").bounding_box()
+    page.mouse.click(wbox["x"] + 12, wbox["y"] + wbox["height"] / 2)
+    page.wait_for_timeout(140)
+    s = state(page)
+    src = s["selected"][0]["src"]
+    assert src["confidence"] == "medium" and src["coord"] == "src/a.js:10", src
+    assert src["weak"] is True and src["degraded"] is True, src
+    assert src["lineText"] == "export const x = 1;", src
+    badge = page.evaluate(
+        """() => {
+          const sr = document.getElementById('__vpe_host').shadowRoot;
+          const b = sr.querySelector('.panel .srcw') || sr.querySelector('.panel .srcb');
+          return b ? b.textContent.trim() : null;
+        }"""
+    )
+    assert badge == "弱证据", badge
+    page.evaluate("__VPE__.commit('weak-note', 'change-style');")
+    page.wait_for_timeout(80)
+
+    data = export_data(page)
+    amb = data["annotations"][0]["targets"][0]["src"]
+    weak = data["annotations"][1]["targets"][0]["src"]
+    assert amb["coord"] is None and len(amb["candidates"]) == 2
+    for candidate in amb["candidates"]:
+        assert set(candidate) == {"file", "line", "lineText", "kind", "confidence", "why"}, candidate
+        assert "line_text" not in candidate
+        assert isinstance(candidate["line"], int)
+    assert weak["coord"] == "src/a.js:10" and weak["lineText"].startswith("export const")
+    assert weak["weak"] is True and weak["degraded"] is True
+    print("PASS 弱证据降级 / 候选字段 camelCase / 导出保留候选")
+
+
+def test_unverified_and_old_target(page, base: str) -> None:
+    reset(page, base + "/main/page.html")
+    enter(page)
+    click_center(page, "#alpha")
+    page.evaluate("__VPE__.commit('legacy-note', 'question');")
+    page.wait_for_timeout(80)
+
+    page.evaluate(
+        """() => {
+          const key = 'vpe::' + location.pathname;
+          const rec = JSON.parse(localStorage.getItem(key));
+          delete rec.page.sha256;
+          delete rec.page.bytes;
+          const t = rec.annotations[0].targets[0];
+          delete t.type;
+          t.kind = 'element';
+          localStorage.setItem(key, JSON.stringify(rec));
+        }"""
+    )
+    page.reload()
+    page.wait_for_timeout(180)
+    s = state(page)
+    assert len(s["annotations"]) == 1 and s["annotations"][0]["comment"] == "legacy-note", s
+    assert s["versionStatus"] == "unverified", s["versionStatus"]
+    target = s["annotations"][0]["targets"][0]
+    assert target.get("type") is None and target.get("kind") == "element", target
+    data = export_data(page)
+    assert data["page"]["versionStatus"] == "unverified"
+    assert data["annotations"][0]["targets"][0].get("type") is None
+    print("PASS 缺指纹降级 unverified / 旧 target 无 type 原样保留")
+
+
+def test_viewport_unchanged(page, base: str) -> None:
+    reset(page, base + "/main/page.html")
+    metric = """() => ({
+      inner: window.innerWidth,
+      client: document.documentElement.clientWidth,
+      scroll: document.documentElement.scrollWidth
+    })"""
+    before = page.evaluate(metric)
+    enter(page)
+    during = page.evaluate(metric)
+    exit_mode(page)
+    after = page.evaluate(metric)
+    assert before == during == after, (before, during, after)
+    widths = (before["inner"], before["client"], before["scroll"])
+    assert widths[0] == widths[1] == widths[2], widths
+    print("PASS 进入/退出前后正文视口宽度不变")
+
+
+def test_legacy_probe(root: Path) -> None:
+    src = root / "legacy/src/page.html"
+    write(src.parent / "app.js", "export const target = 'legacy probe';\n")
+    write(src, """<!doctype html>
+<html><head><meta charset="utf-8"><title>legacy probe</title></head><body>
+<h1>Legacy probe</h1>
+<div id="target" data-src="app.js:1" style="margin-top:90px;width:320px;height:90px;border:1px solid #333">Target</div>
+<canvas id="cv" width="160" height="60"></canvas>
+<script>
+var c = document.getElementById('cv');
+var g = c.getContext('2d');
+g.fillStyle = '#08f';
+g.fillRect(0, 0, 90, 40);
+</script>
+<div style="height:1700px"></div>
+</body></html>""")
+    out = root / "legacy/page.annotate.html"
+    proc = run_make(src, out, "--verify")
+    text = proc.stdout + proc.stderr
+    assert "VPE_SELFTEST" in text or "进入" in text, text
+    fails = [line for line in text.splitlines() if "✗" in line]
+    assert not fails, "\n".join(fails)
+    oks = [line for line in text.splitlines() if "✓" in line]
+    assert len(oks) >= 10, "旧探针检查项不足 10 条：\n" + text
+    print("PASS 旧 SELFTEST 10 项无回归")
+
+
+def main() -> int:
+    with tempfile.TemporaryDirectory(prefix="vpe-browser-") as td:
+        root = Path(td)
+        fx = Fixtures(root)
+        httpd = serve(root)
+        base = "http://127.0.0.1:%d" % httpd.server_address[1]
+        edge = find_edge()
+        with sync_playwright() as pw:
+            try:
+                browser = pw.chromium.launch(channel="msedge", headless=True)
+            except PlaywrightError:
+                if not edge:
+                    raise
+                browser = pw.chromium.launch(executable_path=edge, headless=True)
+            context = browser.new_context(viewport={"width": 1280, "height": 900})
+            page = context.new_page()
+            try:
+                test_single_click_rows_and_hierarchy(page, base)
+                test_point_region_multi_and_export(page, base)
+                test_version_restore_and_archive(page, fx, base)
+                test_weak_evidence(page, base)
+                test_unverified_and_old_target(page, base)
+                test_viewport_unchanged(page, base)
+                test_legacy_probe(root)
+            finally:
+                context.close()
+                browser.close()
+                httpd.shutdown()
+        print("PASS 全部浏览器回归（临时目录 %s）" % root)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except AssertionError as exc:
+        print("FAIL " + str(exc), file=sys.stderr)
+        raise
