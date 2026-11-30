@@ -12,6 +12,11 @@ import sys
 import time
 from pathlib import Path
 
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+import build_lexicon
+
 try:
     import lxml.html
 except ImportError:
@@ -122,14 +127,13 @@ def is_meaningful(text: str) -> bool:
 
 
 def load_sources(paths):
+    valid = [Path(p) for p in paths if Path(p).is_file()]
+    root = build_lexicon.common_root(valid)
     srcs = []
-    for p in paths:
-        pp = Path(p)
-        if not pp.is_file():
-            continue
+    for pp in valid:
         text = pp.read_text(encoding="utf-8", errors="replace")
         srcs.append({
-            "file": pp.name,
+            "file": build_lexicon.relative_name(pp, root),
             "path": str(pp),
             "sha256": sha256_of(pp),
             "lines": list(enumerate(text.splitlines(), start=1)),
@@ -304,27 +308,30 @@ def main() -> int:
     # 一旦被继承就会把错误放大到整棵子树。
     by_el = {id(el): entry for el, entry in pairs}
     for el, entry in pairs:
-        if entry["src"]:
-            continue
-        cur = el.getparent()
-        guard = 0
-        while cur is not None and guard < 64:
-            anc = by_el.get(id(cur))
-            if anc and anc["src"] and anc["src"][0]["confidence"] in ("high", "medium", "region"):
-                s = dict(anc["src"][0])
-                s["confidence"] = "inherited"
-                s["why"] = "继承自祖先 <%s%s>（同一函数产出；祖先为 %s 置信）" % (
-                    anc["tag"], ("#" + anc["id"]) if anc["id"] else "",
-                    anc["src"][0]["confidence"])
-                entry["src"] = [s]
-                entry["inherited_from"] = anc["eid"]
-                break
-            cur = cur.getparent()
-            guard += 1
+        if not entry["src"]:
+            cur = el.getparent()
+            guard = 0
+            while cur is not None and guard < 64:
+                anc = by_el.get(id(cur))
+                # 祖先自身有多个候选时不继承：取第一个会把歧义当成精确行，
+                # 比没有坐标更危险。
+                cands = [c for c in (anc["src"] if anc else [])
+                         if c.get("file") and c.get("line")]
+                if len(cands) == 1 and cands[0]["confidence"] in ("high", "medium", "region"):
+                    s = dict(cands[0])
+                    s["confidence"] = "inherited"
+                    s["why"] = "继承自祖先 <%s%s>（同一函数产出；祖先为 %s 置信）" % (
+                        anc["tag"], ("#" + anc["id"]) if anc["id"] else "",
+                        cands[0]["confidence"])
+                    entry["src"] = [s]
+                    entry["inherited_from"] = anc["eid"]
+                    break
+                cur = cur.getparent()
+                guard += 1
 
         # 单元格的值一律来自数据层：无论是否继承了表格模板的位置，都要把这点告诉 agent，
-        # 否则它会去改模板（改了不生效）。
-        if tag in ("td", "th"):
+        # 否则它会去改模板（改了不生效）。已有精确定位的单元格同样要带这条提示。
+        if el.tag in ("td", "th"):
             entry["src"].append({
                 "file": None, "line": None, "line_text": None,
                 "kind": "data", "confidence": "unknown",
@@ -334,12 +341,14 @@ def main() -> int:
     def conf(e):
         return e["src"][0]["confidence"] if e["src"] else None
 
-    located = [e for e in elements if e["src"]]
+    located = [e for e in elements
+               if any(s.get("file") and s.get("line") for s in e["src"])]
     high = [e for e in located if conf(e) == "high"]
     medium = [e for e in located if conf(e) == "medium"]
     inherited = [e for e in located if conf(e) == "inherited"]
     region = [e for e in located if conf(e) == "region"]
-    datadriven = [e for e in located if conf(e) == "unknown"]
+    datadriven = [e for e in elements
+                  if any(s.get("kind") == "data" for s in e["src"])]
     dt = time.time() - t0
 
     result = {
