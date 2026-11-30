@@ -429,8 +429,10 @@ def probe(html: str) -> dict:
 def offline_index(src: Path, out_json: Path, sources: list) -> dict:
     """对没有生成器注入的页面做离线反查：CSS 路径 -> 源码坐标。
 
-    返回 {cssPath: {coord, confidence, why, kind, line_text}}。页面自带
-    data-src 时不需要这一步（生成器知道的比反查准）。
+    返回 {cssPath: {coord, confidence, why, kind, line_text, candidates}}。
+    多个候选不收敛时 coord 为 None、confidence 为 ambiguous，候选全列出；
+    旧读取器只认 coord，因此不会把歧义当成精确行。页面自带 data-src 时
+    这一步仍可补足未标注的静态节点，由运行时按 data-src 优先取用。
     """
     cmd = [sys.executable, str(HERE / "index_elements.py"), str(src), "-o", str(out_json)]
     for s in sources:
@@ -442,24 +444,58 @@ def offline_index(src: Path, out_json: Path, sources: list) -> dict:
         return {}, {}
     data = json.loads(out_json.read_text(encoding="utf-8"))
 
+    def cand(s):
+        return {
+            "file": s.get("file"), "line": s.get("line"),
+            "line_text": (s.get("line_text") or "")[:200] or None,
+            "kind": s.get("kind"), "confidence": s.get("confidence"),
+            "why": s.get("why"),
+        }
+
     index = {}
     for e in data.get("elements", []):
-        srcs = e.get("src") or []
-        if not srcs:
+        raw = e.get("src") or []
+        note = next((s for s in raw if s.get("kind") == "data"), None)
+        seen, cands = set(), []
+        for s in raw:
+            if not (s.get("file") and s.get("line")):
+                continue
+            key = (s["file"], s["line"])
+            if key in seen:
+                continue
+            seen.add(key)
+            cands.append(s)
+        cands = cands[:4]
+        if not cands and not note:
             continue
-        s = srcs[0]
-        coord = None
-        if s.get("file") and s.get("line"):
-            coord = "%s:%s" % (s["file"], s["line"])
-        elif s.get("file"):
-            coord = s["file"]
-        index[e["path"]] = {
-            "coord": coord,
-            "confidence": s.get("confidence"),
-            "why": s.get("why"),
-            "kind": s.get("kind"),
-            "line_text": (s.get("line_text") or "")[:120] or None,
+
+        entry = {
+            "coord": None,
+            "confidence": "unknown",
+            "why": note.get("why") if note else None,
+            "kind": "data" if note else None,
+            "line_text": None,
+            "candidates": [cand(s) for s in cands],
         }
+        if len(cands) == 1:
+            s = cands[0]
+            entry.update({
+                "coord": "%s:%s" % (s["file"], s["line"]),
+                "confidence": s.get("confidence"),
+                "why": s.get("why"),
+                "kind": "data" if note else s.get("kind"),
+                "line_text": (s.get("line_text") or "")[:120] or None,
+            })
+        elif cands:
+            entry.update({
+                "confidence": "ambiguous",
+                "why": "静态索引有 %d 个候选，未收敛为精确行；候选见 candidates"
+                       % len(cands),
+                "kind": "data" if note else cands[0].get("kind"),
+            })
+        if note and cands:
+            entry["why"] = "%s；%s" % (note["why"], entry["why"])
+        index[e["path"]] = entry
     return index, data.get("stats", {})
 
 
@@ -603,28 +639,27 @@ def main() -> int:
 
     feat = probe(html)
 
-    # 坐标来源：页面自带 data-src 最准（生成器自己知道）；否则两路并用——
-    # 静态索引管静态页面（一次算好、点选即得），倒排表管运行时反查
-    # （JS 运行时生成的弹窗、列表天然有覆盖，不需要预先遍历状态）
+    # 坐标来源：页面自带 data-src 最准（生成器自己知道）；离线反查仍要生成，
+    # 因为混合页里总有未标注的静态节点与运行时弹窗——静态索引管前者，
+    # 倒排表管后者（JS 运行时生成的弹窗、列表天然有覆盖）。
     has_inline_src = 'data-src="' in html
     index: dict = {}
     lexicon: dict = {}
     sources: list = []
-    if not has_inline_src:
-        raw = [Path(s) for s in args.source] if args.source else default_sources(src)
-        missing = [str(p) for p in raw if not p.exists()]
-        if missing:
-            print("  [警告] --source 不存在，已跳过: %s" % ", ".join(missing))
-        # 目录会被递归展开（此前传目录是静默跳过，容易被误以为已生效）
-        sources = [s for s in build_lexicon.collect_files([p for p in raw if p.exists()])
-                   if s.resolve() != src.resolve()]
-        if sources:
-            with tempfile.TemporaryDirectory(prefix="vpe-index-") as td:
-                index, _ = offline_index(src, Path(td) / "index.json", sources)
-            lexicon = build_lexicon.build(sources, build_lexicon.common_root(sources))
-        elif not raw:
-            print("  [警告] 未指定源码且默认集合为空（页面不在源码目录旁）："
-                  "批注将不含源码坐标，请用 --source 指定")
+    raw_sources = [Path(s) for s in args.source] if args.source else default_sources(src)
+    missing = [str(p) for p in raw_sources if not p.exists()]
+    if missing:
+        print("  [警告] --source 不存在，已跳过: %s" % ", ".join(missing))
+    # 目录会被递归展开（此前传目录是静默跳过，容易被误以为已生效）
+    sources = [s for s in build_lexicon.collect_files([p for p in raw_sources if p.exists()])
+               if s.resolve() != src.resolve()]
+    if sources:
+        with tempfile.TemporaryDirectory(prefix="vpe-index-") as td:
+            index, _ = offline_index(src, Path(td) / "index.json", sources)
+        lexicon = build_lexicon.build(sources, build_lexicon.common_root(sources))
+    elif not has_inline_src and not raw_sources:
+        print("  [警告] 未指定源码且默认集合为空（页面不在源码目录旁）："
+              "批注将不含源码坐标，请用 --source 指定")
 
     if "</script" in js.lower():
         print("运行时含 </script 字面量，需转义后再内联")
@@ -667,16 +702,17 @@ def main() -> int:
         print("  [提示] 含 %d 个交互控件：快照内控件不可交互（值保留、拖动无效），"
               "请在进入批注前把参数调到位" % feat["controls"])
     print("  页面指纹: sha256 %s…  (%d bytes)" % (page_meta["sha256"][:12], page_meta["bytes"]))
-    if has_inline_src:
-        print("  坐标来源: 页面自带 data-src（生成器注入，最准）")
-    elif index or lexicon.get("lex"):
+    if index or lexicon.get("lex"):
         lex = lexicon.get("lex", {})
         multi = sum(1 for v in lex.values() if len(v) > 1)
-        print("  坐标来源: 静态索引 %d 个元素 ｜ 运行时反查表 %d 个锚点（源文件 %d 个）"
-              % (len(index), len(lex), len(sources)))
+        prefix = "页面自带 data-src（优先），另含 " if has_inline_src else ""
+        print("  坐标来源: %s静态索引 %d 个元素 ｜ 运行时反查表 %d 个锚点（源文件 %d 个）"
+              % (prefix, len(index), len(lex), len(sources)))
         if multi:
             print("    其中 %d 个锚点有多候选：运行时只标 ambiguous 并列候选，"
                   "由上下文投票决定采信哪一个" % multi)
+    elif has_inline_src:
+        print("  坐标来源: 页面自带 data-src（生成器注入，最准）")
     else:
         print("  坐标来源: 无 —— 页面无 data-src 且未能反查，批注将不含源码坐标")
     if "generator-sha256" in page_meta:
