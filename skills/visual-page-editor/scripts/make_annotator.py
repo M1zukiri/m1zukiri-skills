@@ -20,6 +20,46 @@ sys.dont_write_bytecode = True   # 不在 skill 目录里留 __pycache__（.pyc 
 sys.path.insert(0, str(HERE))
 import build_lexicon  # noqa: E402  —— 同目录脚本，生成运行时反查表
 
+CAPABILITY_MARK = "multiCandidateAmbiguous"
+CAPABILITY_RE = re.compile(
+    r"(?:__VPE_CAPABILITIES__\s*=\s*\{[^}]*" + CAPABILITY_MARK + r"\s*:\s*true"
+    r"|__VPE_CAPABILITIES__\s*\.\s*" + CAPABILITY_MARK + r"\s*=\s*true)"
+)
+
+
+def strip_js_comments(js):
+    """只用于能力检测：去掉注释，避免注释里的示例被当成运行时能力。"""
+    js = re.sub(r"/\*.*?\*/", "", js, flags=re.S)
+    return re.sub(r"(?m)//.*$", "", js)
+
+
+def runtime_supports_multi_candidates(js):
+    """运行时是否显式声明「多候选不猜」能力（按源码字符串判断，不执行）。"""
+    return CAPABILITY_RE.search(strip_js_comments(js)) is not None
+
+
+def single_candidate_lexicon(lexicon):
+    """未声明多候选能力的运行时只开放唯一 id 锚点。
+
+    这类运行时没有「这个元素另有多个候选」的知识：保留唯一 class 时，元素仍可能
+    借另一个恰好唯一的 class 导出 medium（proj_min3 的 badge-a）；文本子串也会
+    制造假唯一。只留 id 是能静态核实的下限；class/文本/i18n 全部收进完整表，
+    由声明 multiCandidateAmbiguous 的新运行时消费。
+    """
+    if not lexicon or not lexicon.get("lex"):
+        return lexicon
+    single = {k: v for k, v in lexicon["lex"].items()
+              if len(v) == 1 and k.startswith("id:")}
+    used = {"%s:%d" % (lexicon["files"][fi], line)
+            for pairs in single.values() for fi, line in pairs}
+    return {
+        "v": lexicon.get("v", 1),
+        "files": list(lexicon["files"]),
+        "lines": {k: v for k, v in (lexicon.get("lines") or {}).items() if k in used},
+        "lex": single,
+    }
+
+
 SELFTEST = r"""
 <script>
 (function(){
@@ -429,8 +469,10 @@ def probe(html: str) -> dict:
 def offline_index(src: Path, out_json: Path, sources: list) -> dict:
     """对没有生成器注入的页面做离线反查：CSS 路径 -> 源码坐标。
 
-    返回 {cssPath: {coord, confidence, why, kind, line_text}}。页面自带
-    data-src 时不需要这一步（生成器知道的比反查准）。
+    返回 {cssPath: {coord, confidence, why, kind, line_text, candidates}}。
+    多个候选不收敛时 coord 为 None、confidence 为 ambiguous，候选全列出；
+    旧读取器只认 coord，因此不会把歧义当成精确行。页面自带 data-src 时
+    这一步仍可补足未标注的静态节点，由运行时按 data-src 优先取用。
     """
     cmd = [sys.executable, str(HERE / "index_elements.py"), str(src), "-o", str(out_json)]
     for s in sources:
@@ -442,25 +484,118 @@ def offline_index(src: Path, out_json: Path, sources: list) -> dict:
         return {}, {}
     data = json.loads(out_json.read_text(encoding="utf-8"))
 
-    index = {}
-    for e in data.get("elements", []):
-        srcs = e.get("src") or []
-        if not srcs:
-            continue
-        s = srcs[0]
-        coord = None
-        if s.get("file") and s.get("line"):
-            coord = "%s:%s" % (s["file"], s["line"])
-        elif s.get("file"):
-            coord = s["file"]
-        index[e["path"]] = {
-            "coord": coord,
-            "confidence": s.get("confidence"),
+    def cand(s):
+        return {
+            "file": s.get("file"), "line": s.get("line"),
+            "line_text": (s.get("line_text") or "")[:200] or None,
+            "kind": s.get("kind"), "confidence": s.get("confidence"),
             "why": s.get("why"),
-            "kind": s.get("kind"),
-            "line_text": (s.get("line_text") or "")[:120] or None,
+        }
+
+    def build_entry(e):
+        raw = e.get("src") or []
+        note = next((s for s in raw if s.get("kind") in ("data", "header")), None)
+        seen, cands = set(), []
+        for s in raw:
+            if not (s.get("file") and s.get("line")):
+                continue
+            key = (s["file"], s["line"])
+            if key in seen:
+                continue
+            seen.add(key)
+            cands.append(s)
+        cands = cands[:4]
+        if not cands and not note:
+            return None
+
+        entry = {
+            "coord": None,
+            "confidence": "unknown",
+            "why": note.get("why") if note else None,
+            "kind": note.get("kind") if note else None,
+            "line_text": None,
+            "candidates": [cand(s) for s in cands],
+        }
+        if len(cands) == 1:
+            s = cands[0]
+            entry.update({
+                "coord": "%s:%s" % (s["file"], s["line"]),
+                "confidence": s.get("confidence"),
+                "why": s.get("why"),
+                "kind": note.get("kind") if note else s.get("kind"),
+                "line_text": (s.get("line_text") or "")[:120] or None,
+            })
+        elif cands:
+            entry.update({
+                "confidence": "ambiguous",
+                "why": "静态索引有 %d 个候选，未收敛为精确行；候选见 candidates"
+                       % len(cands),
+                "kind": note.get("kind") if note else cands[0].get("kind"),
+            })
+        if note and cands:
+            entry["why"] = "%s；%s" % (note["why"], entry["why"])
+        return entry
+
+    # 路径计数必须来自全部 DOM 节点，不能只看「有定位条目」的节点：
+    # 重复 id 的另一个节点可能没有候选，借它的同路径 high 仍然会错指。
+    path_totals = {}
+    for e in data.get("elements", []):
+        path_totals[e["path"]] = path_totals.get(e["path"], 0) + 1
+
+    grouped = {}
+    for e in data.get("elements", []):
+        entry = build_entry(e)
+        if entry is not None:
+            grouped.setdefault(e["path"], []).append(entry)
+
+    index = {}
+    for path, group in grouped.items():
+        total = path_totals.get(path, len(group))
+        if len(group) == 1 and total == 1:
+            index[path] = group[0]
+            continue
+        # 同一 CSS 路径只要对应多个 DOM 节点，运行时 elementPath 就无法区分；
+        # 即使当前条目都指向同一行，也不能借同路径节点的 high 冒充唯一。
+        cands, seen = [], set()
+        notes = [g for g in group if g.get("kind") in ("data", "header")]
+        for g in group:
+            for c in g.get("candidates") or []:
+                key = (c.get("file"), c.get("line"))
+                if key == (None, None) or key in seen:
+                    continue
+                seen.add(key)
+                cands.append(c)
+        why = "页面有 %d 个元素共用同一 CSS 路径（重复 id 或相同锚点），无法唯一定位" % total
+        if total > len(group):
+            why += "；其中 %d 个没有定位条目" % (total - len(group))
+        if notes:
+            why = "%s；%s" % (notes[0].get("why"), why)
+        if len(cands) > 4:
+            why += "；候选仅列前 4 个"
+        index[path] = {
+            "coord": None,
+            "confidence": "ambiguous",
+            "why": why,
+            "kind": notes[0].get("kind") if notes else group[0].get("kind"),
+            "line_text": None,
+            "candidates": cands[:4],
         }
     return index, data.get("stats", {})
+
+
+def is_generated_copy(path: Path) -> bool:
+    """是否为 make_annotator 生成过的副本（含历史 .annotate.html）。
+
+    副本里内联了页面自己的字面量，把它当源码会让反查命中副本自身，
+    给出看似精确、实际指回生成物的坐标。默认命名之外，再按内联标记兜底。
+    """
+    if path.name.lower().endswith((".annotate.html", ".annotate.htm")):
+        return True
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return "__VPE_PAGE__" in text or "__VPE_INDEX__" in text
 
 
 def default_sources(src: Path) -> list:
@@ -468,7 +603,7 @@ def default_sources(src: Path) -> list:
 
     单文件可视化页通常由「组装脚本 + 模板 + 前端逻辑」拼成（如
     build_page.py + src/page_template.html + src/app.js），只喂组装脚本会
-    漏掉页面的绝大部分字面量。
+    漏掉页面的绝大部分字面量。生成副本必须排除，否则会自指。
     """
     exts = (".py", ".js", ".mjs", ".ts", ".html", ".htm")
     out = []
@@ -476,7 +611,8 @@ def default_sources(src: Path) -> list:
         if not d.is_dir():
             continue
         for p in sorted(d.iterdir()):
-            if p.is_file() and p.suffix.lower() in exts and p.resolve() != src.resolve():
+            if p.is_file() and p.suffix.lower() in exts \
+                    and p.resolve() != src.resolve() and not is_generated_copy(p):
                 out.append(p)
     return out
 
@@ -603,40 +739,52 @@ def main() -> int:
 
     feat = probe(html)
 
-    # 坐标来源：页面自带 data-src 最准（生成器自己知道）；否则两路并用——
-    # 静态索引管静态页面（一次算好、点选即得），倒排表管运行时反查
-    # （JS 运行时生成的弹窗、列表天然有覆盖，不需要预先遍历状态）
+    # 坐标来源：页面自带 data-src 最准（生成器自己知道）；离线反查仍要生成，
+    # 因为混合页里总有未标注的静态节点与运行时弹窗——静态索引管前者，
+    # 倒排表管后者（JS 运行时生成的弹窗、列表天然有覆盖）。
     has_inline_src = 'data-src="' in html
     index: dict = {}
     lexicon: dict = {}
     sources: list = []
-    if not has_inline_src:
-        raw = [Path(s) for s in args.source] if args.source else default_sources(src)
-        missing = [str(p) for p in raw if not p.exists()]
-        if missing:
-            print("  [警告] --source 不存在，已跳过: %s" % ", ".join(missing))
-        # 目录会被递归展开（此前传目录是静默跳过，容易被误以为已生效）
-        sources = [s for s in build_lexicon.collect_files([p for p in raw if p.exists()])
-                   if s.resolve() != src.resolve()]
-        if sources:
-            with tempfile.TemporaryDirectory(prefix="vpe-index-") as td:
-                index, _ = offline_index(src, Path(td) / "index.json", sources)
-            lexicon = build_lexicon.build(sources, build_lexicon.common_root(sources))
-        elif not raw:
-            print("  [警告] 未指定源码且默认集合为空（页面不在源码目录旁）："
-                  "批注将不含源码坐标，请用 --source 指定")
+    raw_sources = [Path(s) for s in args.source] if args.source else default_sources(src)
+    missing = [str(p) for p in raw_sources if not p.exists()]
+    if missing:
+        print("  [警告] --source 不存在，已跳过: %s" % ", ".join(missing))
+    # 目录会被递归展开（此前传目录是静默跳过，容易被误以为已生效）
+    sources = [s for s in build_lexicon.collect_files([p for p in raw_sources if p.exists()])
+               if s.resolve() != src.resolve()]
+    if sources:
+        with tempfile.TemporaryDirectory(prefix="vpe-index-") as td:
+            index, _ = offline_index(src, Path(td) / "index.json", sources)
+        # 倒排表必须覆盖全部来源：模板/生成器里的字面量常被运行时搬进弹窗，
+        # 只喂脚本会把多来源文本裁成假唯一。多候选是否可采信由运行时判定，
+        # 这里不先验地丢掉非脚本源。
+        lexicon = build_lexicon.build(sources, build_lexicon.common_root(sources))
+    elif not has_inline_src and not raw_sources:
+        print("  [警告] 未指定源码且默认集合为空（页面不在源码目录旁）："
+              "批注将不含源码坐标，请用 --source 指定")
 
     if "</script" in js.lower():
         print("运行时含 </script 字面量，需转义后再内联")
         return 3
 
+    supports_multi = runtime_supports_multi_candidates(js)
+    runtime_lexicon = lexicon if supports_multi else single_candidate_lexicon(lexicon)
+    full_count = len(lexicon.get("lex") or {})
+    runtime_count = len(runtime_lexicon.get("lex") or {})
+    degraded = full_count - runtime_count
+
     idx_js = ("<script>window.__VPE_INDEX__=%s;</script>\n"
               % json_for_script(index)) if index else ""
+    # 只在 LEXICON 确实被降级时另存完整表；新运行时/无需降级的页把完整表
+    # 直接放在 LEXICON 里，避免同一份 files/lines 注入两次。
+    full_lex_js = ("<script>window.__VPE_LEXICON_FULL__=%s;</script>\n"
+                   % json_for_script(lexicon)) if degraded else ""
     lex_js = ("<script>window.__VPE_LEXICON__=%s;</script>\n"
-              % json_for_script(lexicon)) if lexicon.get("lex") else ""
+              % json_for_script(runtime_lexicon)) if runtime_count else ""
     payload = ("<script>window.__VPE_PAGE__=%s;</script>\n"
                % json_for_script(page_meta)
-               + idx_js + lex_js
+               + idx_js + full_lex_js + lex_js
                + "<script>\n" + js + "\n</script>")
     if args.selftest:
         payload += SELFTEST
@@ -667,16 +815,27 @@ def main() -> int:
         print("  [提示] 含 %d 个交互控件：快照内控件不可交互（值保留、拖动无效），"
               "请在进入批注前把参数调到位" % feat["controls"])
     print("  页面指纹: sha256 %s…  (%d bytes)" % (page_meta["sha256"][:12], page_meta["bytes"]))
-    if has_inline_src:
-        print("  坐标来源: 页面自带 data-src（生成器注入，最准）")
-    elif index or lexicon.get("lex"):
+    if index or lexicon.get("lex"):
         lex = lexicon.get("lex", {})
         multi = sum(1 for v in lex.values() if len(v) > 1)
-        print("  坐标来源: 静态索引 %d 个元素 ｜ 运行时反查表 %d 个锚点（源文件 %d 个）"
-              % (len(index), len(lex), len(sources)))
+        prefix = "页面自带 data-src（优先），另含 " if has_inline_src else ""
+        capacity = "当前运行时可用" if supports_multi else "未声明能力时可用"
+        print("  坐标来源: %s静态索引 %d 个元素 ｜ 运行时反查表 %d 个锚点"
+              "（%s %d 个，反查源 %d 个）"
+              % (prefix, len(index), len(lex), capacity,
+                 runtime_count, len(sources)))
         if multi:
-            print("    其中 %d 个锚点有多候选：运行时只标 ambiguous 并列候选，"
-                  "由上下文投票决定采信哪一个" % multi)
+            if supports_multi:
+                print("    其中 %d 个锚点有多候选：声明能力的运行时并列候选并标 ambiguous" % multi)
+            else:
+                print("    其中 %d 个锚点有多候选：未声明能力的运行时只开放唯一 id 锚点，"
+                      "多候选与 class/文本锚点不参与" % multi)
+        if degraded:
+            print("  [兼容] 当前运行时未声明 multiCandidateAmbiguous："
+                  "%d 个锚点已从 __VPE_LEXICON__ 降级；完整数据保留在 "
+                  "__VPE_LEXICON_FULL__，换用新版运行时后可读取" % degraded)
+    elif has_inline_src:
+        print("  坐标来源: 页面自带 data-src（生成器注入，最准）")
     else:
         print("  坐标来源: 无 —— 页面无 data-src 且未能反查，批注将不含源码坐标")
     if "generator-sha256" in page_meta:

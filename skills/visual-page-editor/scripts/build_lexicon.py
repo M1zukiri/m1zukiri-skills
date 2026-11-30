@@ -6,7 +6,7 @@
 #   遍历页面状态，也不需要为「进入状态」准备素材。
 #
 #   产出 JSON：
-#     files : ["modal.js", ...]                    相对项目根的路径，下标即 id
+#     files : ["modal.js", ...]                    相对源码公共父目录的路径，下标即 id
 #     lines : {"modal.js:28": "overlay.class…"}    被引用到的行原文（供 lineText）
 #     lex   : {"cls:modal-overlay": [[0,28]], …}   锚点 → 候选 [文件下标, 行号]
 #
@@ -63,6 +63,14 @@ def common_root(files):
     return Path(*parts[0][:n]) if n else Path(".")
 
 
+def relative_name(f, root):
+    """源码文件的对外标识：相对公共父目录的 POSIX 路径，避免同名文件撞名。"""
+    try:
+        return f.resolve().relative_to(root).as_posix()
+    except ValueError:
+        return f.name
+
+
 def build(files, root):
     names, lex = [], {}
 
@@ -79,11 +87,7 @@ def build(files, root):
         except OSError:
             names.append(f.name)
             continue
-        try:
-            rel = f.resolve().relative_to(root).as_posix()
-        except ValueError:
-            rel = f.name
-        names.append(rel)
+        names.append(relative_name(f, root))
         for ln, raw in enumerate(text.splitlines(), 1):
             for m in RE_STR.finditer(raw):
                 mark(fi, ln, "str:" + (m.group(1) or m.group(2) or m.group(3)))
