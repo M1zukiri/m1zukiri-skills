@@ -1,10 +1,12 @@
 # 用途：守住「元素 → 源码位置」的边界——相对路径标识、歧义不当精确行、
-# 混合页仍可反查运行时弹窗、表格单元格标为数据驱动、自检探针不退化。
+# 混合页仍可反查运行时弹窗、td 标数据 / th 标表头、自检探针不退化。
 #
 # 运行（在 skills/visual-page-editor 目录下）：
 #   python -m unittest discover -s evals -p test_sources.py
+import html as html_lib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -13,12 +15,15 @@ from pathlib import Path
 
 VPE = Path(__file__).resolve().parents[1]
 SCRIPTS = VPE / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+import make_annotator  # noqa: E402
 
 TPL_A = """<div class="card">
 <p class="dup">甲重复文案</p>
 <p class="dup2">乙重复文案</p>
 <h1 id="only-a">甲模板独有段落</h1>
 <table id="unique-tbl"><tr><th>唯一表头</th><td>0.43</td></tr></table>
+<table id="explicit-tbl"><tbody><tr><th>显式表头</th><td>0.44</td></tr></tbody></table>
 </div>
 """
 
@@ -49,6 +54,7 @@ PAGE = """<!doctype html>
   <h1 id="only-a" data-src="tpl_a/tpl.html:4">甲模板独有段落</h1>
   <h1 id="only-b" data-src="tpl_b/tpl.html:4">乙模板独有段落</h1>
   <table id="unique-tbl" data-src="tpl_a/tpl.html:5"><tr><th>唯一表头</th><td>0.43</td></tr></table>
+  <table id="explicit-tbl"><tbody><tr><th>显式表头</th><td>0.44</td></tr></tbody></table>
 </div>
 <canvas id="cv" width="300" height="150"></canvas>
 <div style="height:1400px"></div>
@@ -62,6 +68,10 @@ MIXED = """<!doctype html>
 <section data-src="src/app.js:2"><button id="btn">打开</button></section>
 <div id="popup">弹窗标题</div>
 </body></html>
+"""
+
+CLASS_SRC = """<div>alpha 只是说明文字</div>
+<div class="beta">beta 类</div>
 """
 
 
@@ -90,11 +100,13 @@ class SourcesTest(unittest.TestCase):
         cls.tpl_a = cls.proj / "tpl_a" / "tpl.html"
         cls.tpl_b = cls.proj / "tpl_b" / "tpl.html"
         cls.app_js = cls.proj / "src" / "app.js"
+        cls.class_src = cls.proj / "misc.py"
         cls.page = cls.proj / "page.html"
         cls.mixed = cls.proj / "mixed.html"
         write_text(cls.tpl_a, TPL_A)
         write_text(cls.tpl_b, TPL_B)
         write_text(cls.app_js, APP_JS)
+        write_text(cls.class_src, CLASS_SRC)
         write_text(cls.page, PAGE)
         write_text(cls.mixed, MIXED)
         cls.sources = [cls.tpl_a, cls.tpl_b, cls.app_js]
@@ -127,6 +139,17 @@ class SourcesTest(unittest.TestCase):
                               encoding="utf-8", errors="replace")
         self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
         return out.read_text(encoding="utf-8")
+
+    def index_for(self, page, sources, tag):
+        out = self.root / ("%s.index.json" % tag)
+        cmd = [sys.executable, str(SCRIPTS / "index_elements.py"),
+               str(page), "-o", str(out)]
+        for s in sources:
+            cmd += ["--source", str(s)]
+        proc = subprocess.run(cmd, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace")
+        self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+        return json.loads(out.read_text(encoding="utf-8"))
 
     def test_relative_source_identity(self):
         idx = self.run_index()
@@ -166,11 +189,158 @@ class SourcesTest(unittest.TestCase):
         cells = [e for e in idx["elements"] if e["tag"] in ("td", "th")]
         self.assertGreaterEqual(len(cells), 2)
         for e in cells:
-            self.assertTrue(any(s.get("kind") == "data" for s in e["src"]), e)
-            self.assertTrue(any("数据源" in (s.get("why") or "") for s in e["src"]), e)
+            kinds = {s.get("kind") for s in e["src"]}
+            if e["tag"] == "td":
+                self.assertIn("data", kinds, e)
+                self.assertTrue(any("可能来自数据源" in (s.get("why") or "")
+                                    for s in e["src"]), e)
+            else:
+                self.assertIn("header", kinds, e)
+                self.assertNotIn("data", kinds, e)
+                self.assertTrue(any("表头" in (s.get("why") or "")
+                                    for s in e["src"]), e)
         divs = [e for e in idx["elements"] if e["tag"] == "div"]
-        self.assertFalse(any(s.get("kind") == "data"
+        self.assertFalse(any(s.get("kind") in ("data", "header")
                              for e in divs for s in e["src"]))
+
+    def test_mixed_lexicon_uses_runtime_sources_only(self):
+        page = self.root / "mixed-runtime.html"
+        tpl = self.root / "mixed-runtime-tpl.html"
+        js = self.root / "mixed-runtime.js"
+        write_text(page, '<meta charset="utf-8">'
+                        '<div data-src="mixed-runtime.js:1"></div>'
+                        '<div class="status-line">状态</div>')
+        write_text(tpl, '<div class="status-line">{{ status }}</div>')
+        write_text(js, 'el.className = "status-line";\n')
+        html = self.annotate(page, "mixed-runtime", [tpl, js])
+        lex = inline_json(html, "__VPE_LEXICON__")
+        self.assertIsNotNone(lex)
+        self.assertEqual(lex["files"], ["mixed-runtime.js"])
+        self.assertEqual(lex["lex"]["cls:status-line"], [[0, 1]])
+
+    def test_class_strategy_requires_class_attr(self):
+        page = self.root / "class-attr.html"
+        write_text(page, '<div id="class-attr" class="alpha beta"></div>')
+        idx = self.index_for(page, [self.class_src], "class-attr")
+        e = next(e for e in idx["elements"] if e.get("id") == "class-attr")
+        hits = [(s["file"], s["line"]) for s in e["src"]
+                if s.get("file") and s.get("line")]
+        self.assertEqual(hits, [("misc.py", 2)])
+
+    def test_class_candidates_order_independent(self):
+        page = self.root / "class-order.html"
+        a = self.root / "class-order-a.py"
+        b = self.root / "class-order-b.py"
+        write_text(page, '<div id="class-order" class="status-line"></div>')
+        write_text(a, '<div class="status-line">A</div>')
+        write_text(b, '<div class="status-line">B</div>')
+        first = self.index_for(page, [a, b], "class-order-ab")
+        second = self.index_for(page, [b, a], "class-order-ba")
+        one = next(e for e in first["elements"] if e.get("id") == "class-order")
+        two = next(e for e in second["elements"] if e.get("id") == "class-order")
+        self.assertEqual({(s["file"], s["line"]) for s in one["src"]},
+                         {("class-order-a.py", 1), ("class-order-b.py", 1)})
+        self.assertEqual({(s["file"], s["line"]) for s in one["src"]},
+                         {(s["file"], s["line"]) for s in two["src"]})
+        html = self.annotate(page, "class-order", [a, b])
+        entry = inline_json(html, "__VPE_INDEX__")["#class-order"]
+        self.assertIsNone(entry["coord"], entry)
+        self.assertEqual(entry["confidence"], "ambiguous", entry)
+        self.assertEqual(len(entry["candidates"]), 2, entry)
+
+    def test_duplicate_id_path_not_promoted(self):
+        page = self.root / "dup-id.html"
+        src = self.root / "dup-id-src.html"
+        write_text(page, '<meta charset="utf-8">'
+                        '<div id="slot">第一槽位</div>\n'
+                        '<div id="slot">第二槽位</div>')
+        write_text(src, '<p>第一槽位</p>\n<p>第二槽位</p>')
+        idx = self.index_for(page, [src], "dup-id")
+        slots = [e for e in idx["elements"] if e.get("id") == "slot"]
+        self.assertEqual(len(slots), 2)
+        self.assertEqual({e["path"] for e in slots}, {"#slot"})
+        entry = inline_json(self.annotate(page, "dup-id", [src]),
+                            "__VPE_INDEX__")["#slot"]
+        self.assertIsNone(entry["coord"], entry)
+        self.assertEqual(entry["confidence"], "ambiguous", entry)
+        self.assertEqual({(c["file"], c["line"]) for c in entry["candidates"]},
+                         {("dup-id-src.html", 1), ("dup-id-src.html", 2)})
+
+    def test_default_sources_skips_generated_copies(self):
+        scan = self.root / "scan"
+        scan.mkdir()
+        page = scan / "page.html"
+        write_text(page, '<meta charset="utf-8">'
+                        '<div id="hist-only">历史副本独有</div>'
+                        '<div id="app-only">应用独有</div>')
+        write_text(scan / "page.annotate.html",
+                   '<html><script>window.__VPE_PAGE__={};</script>'
+                   '<div id="hist-only">历史副本独有</div></html>')
+        write_text(scan / "custom-output.html",
+                   '<html><script>window.__VPE_PAGE__={};</script>'
+                   '<div id="hist-only">历史副本独有</div></html>')
+        (scan / "src").mkdir()
+        write_text(scan / "src" / "app.js",
+                   'const tpl = \'<div id="app-only">应用独有</div>\';\n')
+        out = scan / "out.html"
+        cmd = [sys.executable, str(SCRIPTS / "make_annotator.py"),
+               str(page), str(out)]
+        proc = subprocess.run(cmd, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace")
+        self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+        index = inline_json(out.read_text(encoding="utf-8"), "__VPE_INDEX__")
+        self.assertIsNotNone(index)
+        self.assertIn("#app-only", index)
+        hist = index.get("#hist-only")
+        self.assertTrue(hist is None or hist["coord"] is None, hist)
+        for entry in index.values():
+            for c in entry.get("candidates") or []:
+                self.assertNotIn("annotate", c["file"])
+                self.assertNotIn("custom-output", c["file"])
+
+    def test_implicit_tbody_matches_browser_dom(self):
+        idx = self.index_for(self.page, self.sources, "dom")
+        paths = [e["path"] for e in idx["elements"]
+                 if e["tag"] in ("td", "th")]
+        self.assertIn("#unique-tbl > tbody > tr > th", paths)
+        self.assertNotIn("#unique-tbl > tr > th", paths)
+        self.assertIn("#unique-tbl > tbody > tr > td", paths)
+
+        exe = make_annotator.find_browser()
+        if not exe:
+            self.skipTest("本机无 Edge/Chrome，无法回查浏览器 DOM")
+        annotated = self.annotate(self.page, "dom", self.sources)
+        probe = ('<script>(function(){var out={paths:[],queries:{}};'
+                 'for(var k in window.__VPE_INDEX__){'
+                 'if(k.indexOf("unique-tbl")>=0||k.indexOf("explicit-tbl")>=0)'
+                 'out.paths.push(k);}'
+                 'out.paths.forEach(function(k){try{'
+                 'out.queries[k]=document.querySelectorAll(k).length;'
+                 '}catch(e){out.queries[k]=-1;}});'
+                 'out.explicitTbody=document.querySelectorAll('
+                 '"#explicit-tbl > tbody > tr > th").length;'
+                 'out.explicitDirect=document.querySelectorAll('
+                 '"#explicit-tbl > tr > th").length;'
+                 'var d=document.createElement("div");d.id="VPE_DOMPROBE";'
+                 'd.textContent=JSON.stringify(out);document.body.appendChild(d);'
+                 '})();</script>')
+        probe_path = self.root / "dom-probe.html"
+        write_text(probe_path, annotated.replace("</body>", probe + "</body>", 1))
+        with tempfile.TemporaryDirectory(prefix="vpe-dom-") as profile:
+            cmd = [exe, "--headless=new", "--disable-gpu", "--no-sandbox",
+                   "--user-data-dir=" + profile, "--virtual-time-budget=3000",
+                   "--dump-dom", probe_path.as_uri()]
+            proc = subprocess.run(cmd, capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace", timeout=120)
+        self.assertEqual(proc.returncode, 0, proc.stderr[-800:])
+        m = re.search(r'<div id="VPE_DOMPROBE">(.*?)</div>', proc.stdout, re.S)
+        self.assertIsNotNone(m, proc.stdout[-800:])
+        result = json.loads(html_lib.unescape(m.group(1)))
+        self.assertIn("#unique-tbl > tbody > tr > th", result["paths"])
+        self.assertEqual(result["queries"]["#unique-tbl > tbody > tr > th"], 1)
+        self.assertEqual(result["queries"].get("#unique-tbl > tr > th", 0), 0)
+        self.assertEqual(result["explicitTbody"], 1)
+        self.assertEqual(result["explicitDirect"], 0)
 
     def test_truth_counts(self):
         idx = self.run_index()
@@ -189,9 +359,10 @@ class SourcesTest(unittest.TestCase):
         ambiguous = sum(1 for e in idx["elements"]
                         if len({(s["file"], s["line"]) for s in e["src"]
                                 if s.get("file") and s.get("line")}) > 1)
-        print("来源文件 %d 个；元素 %d 个；真值 %d 项：正确 %d、错指 %d、拒答 %d；"
-              "多候选元素 %d 个" % (len(idx["sources"]), len(idx["elements"]),
-                                  len(truth), correct, wrong, refused, ambiguous))
+        print("来源文件 %d 个；元素 %d 个；真值（同名模板身份）%d 项："
+              "正确 %d、错指 %d、拒答 %d；多候选元素 %d 个"
+              % (len(idx["sources"]), len(idx["elements"]), len(truth),
+                 correct, wrong, refused, ambiguous))
         self.assertEqual((correct, wrong, refused), (2, 0, 0))
 
     def test_verify_probe_still_passes(self):

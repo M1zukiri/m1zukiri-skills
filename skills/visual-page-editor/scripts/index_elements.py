@@ -24,6 +24,7 @@ except ImportError:
     sys.exit(2)
 
 WS = re.compile(r"\s+")
+CLASS_ATTR = re.compile(r'(?:class|className)\s*=\s*(?:"([^"]*)"|\'([^\']*)\')')
 SKIP_TAGS = {"script", "style", "meta", "link", "title", "head", "noscript", "template"}
 # 通用类名：出现位置太多，用于定位会把元素带到无关分支（实测 muted 曾把
 # <span class="stag-line muted"> 引到空态兜底分支）。
@@ -65,6 +66,12 @@ def elem_path(el) -> str:
             if len(same) > 1:
                 tag += ":nth-of-type(%d)" % (same.index(cur) + 1)
         parts.insert(0, tag)
+        # 浏览器解析 HTML 时会把表格直系 <tr> 包进隐式 <tbody>，lxml 不补。
+        # 不插入这段，索引键在运行时永远 query 不到；显式 tbody 的父节点是
+        # tbody，不会重复插入。
+        if tag.split(":")[0] == "tr" and parent is not None \
+                and getattr(parent, "tag", None) == "table":
+            parts.insert(0, "tbody")
         cur = parent
         guard += 1
     return " > ".join(parts)
@@ -210,27 +217,29 @@ def locate(el, srcs, limit=4):
                         "容器内首个叶子文本命中：%s" % lt[:20])
                 break
 
-    # 策略 3：class 名（子串匹配——源码里常写作 class="a b c"，全等匹配会漏）
-    # 两个约束，都是为了避开误命中：
-    #   a) 类名至少 4 字符，短名（name/table/cfg）在注释与文档串里极易命中；
-    #   b) 跳过通用类名（muted/note/num…）——它们在多处出现，会把元素带到无关分支；
-    #   c) 按具体度依次尝试（第一个类名最具体），命中即止，不做 any() 并集匹配。
+    # 策略 3：class 名。必须落在 class/className 属性值里，不能只按子串匹配：
+    # 说明文字里出现同名 token 会把元素带到无关行。所有非通用类名都查，
+    # 多行命中时保留为多个 low 候选，由上层判歧义，不按类名顺序取首项。
     if not out and cls:
         names = [n for n in cls.split()
                  if len(n) >= 4 and n.lower() not in GENERIC_CLASSES]
-        for name in names[:2]:
-            hit = False
-            for s in srcs:
-                for ln, line in s["lines"]:
-                    if name in line and "<" in line:
-                        add(s, ln, line, classify_line(line), "low",
-                            "class 名命中 .%s" % name)
-                        hit = True
-                        break
-                if hit:
-                    break
-            if out:
-                break
+        hits = []
+        seen_hits = set()
+        for s in srcs:
+            for ln, line in s["lines"]:
+                values = []
+                for m in CLASS_ATTR.finditer(line):
+                    values.append(m.group(1) if m.group(1) is not None else m.group(2))
+                if not values:
+                    continue
+                hit_name = next((n for n in names
+                                 if any(n in v.split() for v in values)), None)
+                if hit_name and (s["file"], ln) not in seen_hits:
+                    seen_hits.add((s["file"], ln))
+                    hits.append((s, ln, line, hit_name))
+        for s, ln, line, name in hits:
+            add(s, ln, line, classify_line(line), "low",
+                "class 属性命中 .%s" % name)
 
     # 说明：曾尝试用「祖先 class 名 → 源码」做区域级定位，实测准确率仅约 4 成
     # （常命中文档说明、空态兜底分支等无关行），只换来 0.7% 覆盖提升，
@@ -329,13 +338,21 @@ def main() -> int:
                 cur = cur.getparent()
                 guard += 1
 
-        # 单元格的值一律来自数据层：无论是否继承了表格模板的位置，都要把这点告诉 agent，
-        # 否则它会去改模板（改了不生效）。已有精确定位的单元格同样要带这条提示。
-        if el.tag in ("td", "th"):
+        # 表格值通常来自数据层，但静态索引无法确认；只提示可能性，避免
+        # agent 把模板改动当成生效。th 是表头/列名，不按数据单元格处理。
+        if el.tag == "td":
             entry["src"].append({
                 "file": None, "line": None, "line_text": None,
                 "kind": "data", "confidence": "unknown",
-                "why": "单元格值来自数据源（results JSON / configs），改数值需回到数据层",
+                "why": "单元格可能来自数据源（results JSON / configs），"
+                       "静态索引无法确认；若改数值请回到数据层",
+            })
+        elif el.tag == "th":
+            entry["src"].append({
+                "file": None, "line": None, "line_text": None,
+                "kind": "header", "confidence": "unknown",
+                "why": "表头/列名可能来自模板或数据配置，"
+                       "静态索引无法确认；改列名与改数值可能不是同一处",
             })
 
     def conf(e):

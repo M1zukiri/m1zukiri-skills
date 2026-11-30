@@ -15,6 +15,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_ANNOTATOR = HERE.parent / "assets" / "annotator.js"
+RUNTIME_EXTS = {".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx"}
 
 sys.dont_write_bytecode = True   # 不在 skill 目录里留 __pycache__（.pyc 会嵌绝对路径）
 sys.path.insert(0, str(HERE))
@@ -452,10 +453,9 @@ def offline_index(src: Path, out_json: Path, sources: list) -> dict:
             "why": s.get("why"),
         }
 
-    index = {}
-    for e in data.get("elements", []):
+    def build_entry(e):
         raw = e.get("src") or []
-        note = next((s for s in raw if s.get("kind") == "data"), None)
+        note = next((s for s in raw if s.get("kind") in ("data", "header")), None)
         seen, cands = set(), []
         for s in raw:
             if not (s.get("file") and s.get("line")):
@@ -467,13 +467,13 @@ def offline_index(src: Path, out_json: Path, sources: list) -> dict:
             cands.append(s)
         cands = cands[:4]
         if not cands and not note:
-            continue
+            return None
 
         entry = {
             "coord": None,
             "confidence": "unknown",
             "why": note.get("why") if note else None,
-            "kind": "data" if note else None,
+            "kind": note.get("kind") if note else None,
             "line_text": None,
             "candidates": [cand(s) for s in cands],
         }
@@ -483,7 +483,7 @@ def offline_index(src: Path, out_json: Path, sources: list) -> dict:
                 "coord": "%s:%s" % (s["file"], s["line"]),
                 "confidence": s.get("confidence"),
                 "why": s.get("why"),
-                "kind": "data" if note else s.get("kind"),
+                "kind": note.get("kind") if note else s.get("kind"),
                 "line_text": (s.get("line_text") or "")[:120] or None,
             })
         elif cands:
@@ -491,12 +491,67 @@ def offline_index(src: Path, out_json: Path, sources: list) -> dict:
                 "confidence": "ambiguous",
                 "why": "静态索引有 %d 个候选，未收敛为精确行；候选见 candidates"
                        % len(cands),
-                "kind": "data" if note else cands[0].get("kind"),
+                "kind": note.get("kind") if note else cands[0].get("kind"),
             })
         if note and cands:
             entry["why"] = "%s；%s" % (note["why"], entry["why"])
-        index[e["path"]] = entry
+        return entry
+
+    grouped = {}
+    for e in data.get("elements", []):
+        entry = build_entry(e)
+        if entry is not None:
+            grouped.setdefault(e["path"], []).append(entry)
+
+    index = {}
+    for path, group in grouped.items():
+        if len(group) == 1:
+            index[path] = group[0]
+            continue
+        # 重复 id 会让多个 DOM 元素共用同一 CSS 路径；运行时的 elementPath
+        # 也停在 id，无法区分。除非所有元素指向同一行，否则不给精确坐标。
+        coords = {(g["coord"], g["confidence"]) for g in group}
+        if len(coords) == 1 and next(iter(coords))[0]:
+            index[path] = group[0]
+            continue
+        cands, seen = [], set()
+        notes = [g for g in group if g.get("kind") in ("data", "header")]
+        for g in group:
+            for c in g.get("candidates") or []:
+                key = (c.get("file"), c.get("line"))
+                if key == (None, None) or key in seen:
+                    continue
+                seen.add(key)
+                cands.append(c)
+        why = "页面有 %d 个元素共用同一 CSS 路径（重复 id 或相同锚点），无法唯一定位" % len(group)
+        if notes:
+            why = "%s；%s" % (notes[0].get("why"), why)
+        if len(cands) > 4:
+            why += "；候选仅列前 4 个"
+        index[path] = {
+            "coord": None,
+            "confidence": "ambiguous",
+            "why": why,
+            "kind": notes[0].get("kind") if notes else group[0].get("kind"),
+            "line_text": None,
+            "candidates": cands[:4],
+        }
     return index, data.get("stats", {})
+
+
+def is_generated_copy(path: Path) -> bool:
+    """是否为 make_annotator 生成过的副本（含历史 .annotate.html）。
+
+    副本里内联了页面自己的字面量，把它当源码会让反查命中副本自身，
+    给出看似精确、实际指回生成物的坐标。默认命名之外，再按内联标记兜底。
+    """
+    if path.name.lower().endswith((".annotate.html", ".annotate.htm")):
+        return True
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return "__VPE_PAGE__" in text or "__VPE_INDEX__" in text
 
 
 def default_sources(src: Path) -> list:
@@ -504,7 +559,7 @@ def default_sources(src: Path) -> list:
 
     单文件可视化页通常由「组装脚本 + 模板 + 前端逻辑」拼成（如
     build_page.py + src/page_template.html + src/app.js），只喂组装脚本会
-    漏掉页面的绝大部分字面量。
+    漏掉页面的绝大部分字面量。生成副本必须排除，否则会自指。
     """
     exts = (".py", ".js", ".mjs", ".ts", ".html", ".htm")
     out = []
@@ -512,7 +567,8 @@ def default_sources(src: Path) -> list:
         if not d.is_dir():
             continue
         for p in sorted(d.iterdir()):
-            if p.is_file() and p.suffix.lower() in exts and p.resolve() != src.resolve():
+            if p.is_file() and p.suffix.lower() in exts \
+                    and p.resolve() != src.resolve() and not is_generated_copy(p):
                 out.append(p)
     return out
 
@@ -656,7 +712,14 @@ def main() -> int:
     if sources:
         with tempfile.TemporaryDirectory(prefix="vpe-index-") as td:
             index, _ = offline_index(src, Path(td) / "index.json", sources)
-        lexicon = build_lexicon.build(sources, build_lexicon.common_root(sources))
+        # 混合页的静态节点已由 data-src / INDEX 覆盖，倒排表只服务运行时 JS。
+        # 把模板也喂进去会让同名 class 在区域投票里与运行时文件平票，
+        # 进而把弹窗错指到模板；这里只保留脚本源，宁缺勿错。
+        lex_sources = ([s for s in sources if s.suffix.lower() in RUNTIME_EXTS]
+                       if has_inline_src else sources)
+        if lex_sources:
+            lexicon = build_lexicon.build(lex_sources,
+                                          build_lexicon.common_root(lex_sources))
     elif not has_inline_src and not raw_sources:
         print("  [警告] 未指定源码且默认集合为空（页面不在源码目录旁）："
               "批注将不含源码坐标，请用 --source 指定")
@@ -706,8 +769,10 @@ def main() -> int:
         lex = lexicon.get("lex", {})
         multi = sum(1 for v in lex.values() if len(v) > 1)
         prefix = "页面自带 data-src（优先），另含 " if has_inline_src else ""
-        print("  坐标来源: %s静态索引 %d 个元素 ｜ 运行时反查表 %d 个锚点（源文件 %d 个）"
-              % (prefix, len(index), len(lex), len(sources)))
+        lex_n = len([s for s in sources if s.suffix.lower() in RUNTIME_EXTS]) \
+            if has_inline_src else len(sources)
+        print("  坐标来源: %s静态索引 %d 个元素 ｜ 运行时反查表 %d 个锚点（反查源 %d 个）"
+              % (prefix, len(index), len(lex), lex_n))
         if multi:
             print("    其中 %d 个锚点有多候选：运行时只标 ambiguous 并列候选，"
                   "由上下文投票决定采信哪一个" % multi)
