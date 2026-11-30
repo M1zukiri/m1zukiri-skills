@@ -20,6 +20,46 @@ sys.dont_write_bytecode = True   # 不在 skill 目录里留 __pycache__（.pyc 
 sys.path.insert(0, str(HERE))
 import build_lexicon  # noqa: E402  —— 同目录脚本，生成运行时反查表
 
+CAPABILITY_MARK = "multiCandidateAmbiguous"
+CAPABILITY_RE = re.compile(
+    r"(?:__VPE_CAPABILITIES__\s*=\s*\{[^}]*" + CAPABILITY_MARK + r"\s*:\s*true"
+    r"|__VPE_CAPABILITIES__\s*\.\s*" + CAPABILITY_MARK + r"\s*=\s*true)"
+)
+
+
+def strip_js_comments(js):
+    """只用于能力检测：去掉注释，避免注释里的示例被当成运行时能力。"""
+    js = re.sub(r"/\*.*?\*/", "", js, flags=re.S)
+    return re.sub(r"(?m)//.*$", "", js)
+
+
+def runtime_supports_multi_candidates(js):
+    """运行时是否显式声明「多候选不猜」能力（按源码字符串判断，不执行）。"""
+    return CAPABILITY_RE.search(strip_js_comments(js)) is not None
+
+
+def single_candidate_lexicon(lexicon):
+    """未声明多候选能力的运行时只开放唯一 id 锚点。
+
+    这类运行时没有「这个元素另有多个候选」的知识：保留唯一 class 时，元素仍可能
+    借另一个恰好唯一的 class 导出 medium（proj_min3 的 badge-a）；文本子串也会
+    制造假唯一。只留 id 是能静态核实的下限；class/文本/i18n 全部收进完整表，
+    由声明 multiCandidateAmbiguous 的新运行时消费。
+    """
+    if not lexicon or not lexicon.get("lex"):
+        return lexicon
+    single = {k: v for k, v in lexicon["lex"].items()
+              if len(v) == 1 and k.startswith("id:")}
+    used = {"%s:%d" % (lexicon["files"][fi], line)
+            for pairs in single.values() for fi, line in pairs}
+    return {
+        "v": lexicon.get("v", 1),
+        "files": list(lexicon["files"]),
+        "lines": {k: v for k, v in (lexicon.get("lines") or {}).items() if k in used},
+        "lex": single,
+    }
+
+
 SELFTEST = r"""
 <script>
 (function(){
@@ -728,13 +768,23 @@ def main() -> int:
         print("运行时含 </script 字面量，需转义后再内联")
         return 3
 
+    supports_multi = runtime_supports_multi_candidates(js)
+    runtime_lexicon = lexicon if supports_multi else single_candidate_lexicon(lexicon)
+    full_count = len(lexicon.get("lex") or {})
+    runtime_count = len(runtime_lexicon.get("lex") or {})
+    degraded = full_count - runtime_count
+
     idx_js = ("<script>window.__VPE_INDEX__=%s;</script>\n"
               % json_for_script(index)) if index else ""
+    # 只在 LEXICON 确实被降级时另存完整表；新运行时/无需降级的页把完整表
+    # 直接放在 LEXICON 里，避免同一份 files/lines 注入两次。
+    full_lex_js = ("<script>window.__VPE_LEXICON_FULL__=%s;</script>\n"
+                   % json_for_script(lexicon)) if degraded else ""
     lex_js = ("<script>window.__VPE_LEXICON__=%s;</script>\n"
-              % json_for_script(lexicon)) if lexicon.get("lex") else ""
+              % json_for_script(runtime_lexicon)) if runtime_count else ""
     payload = ("<script>window.__VPE_PAGE__=%s;</script>\n"
                % json_for_script(page_meta)
-               + idx_js + lex_js
+               + idx_js + full_lex_js + lex_js
                + "<script>\n" + js + "\n</script>")
     if args.selftest:
         payload += SELFTEST
@@ -769,11 +819,21 @@ def main() -> int:
         lex = lexicon.get("lex", {})
         multi = sum(1 for v in lex.values() if len(v) > 1)
         prefix = "页面自带 data-src（优先），另含 " if has_inline_src else ""
-        print("  坐标来源: %s静态索引 %d 个元素 ｜ 运行时反查表 %d 个锚点（反查源 %d 个）"
-              % (prefix, len(index), len(lex), len(sources)))
+        capacity = "当前运行时可用" if supports_multi else "未声明能力时可用"
+        print("  坐标来源: %s静态索引 %d 个元素 ｜ 运行时反查表 %d 个锚点"
+              "（%s %d 个，反查源 %d 个）"
+              % (prefix, len(index), len(lex), capacity,
+                 runtime_count, len(sources)))
         if multi:
-            print("    其中 %d 个锚点有多候选：运行时只标 ambiguous 并列候选，"
-                  "由上下文投票决定采信哪一个" % multi)
+            if supports_multi:
+                print("    其中 %d 个锚点有多候选：声明能力的运行时并列候选并标 ambiguous" % multi)
+            else:
+                print("    其中 %d 个锚点有多候选：未声明能力的运行时只开放唯一 id 锚点，"
+                      "多候选与 class/文本锚点不参与" % multi)
+        if degraded:
+            print("  [兼容] 当前运行时未声明 multiCandidateAmbiguous："
+                  "%d 个锚点已从 __VPE_LEXICON__ 降级；完整数据保留在 "
+                  "__VPE_LEXICON_FULL__，换用新版运行时后可读取" % degraded)
     elif has_inline_src:
         print("  坐标来源: 页面自带 data-src（生成器注入，最准）")
     else:
